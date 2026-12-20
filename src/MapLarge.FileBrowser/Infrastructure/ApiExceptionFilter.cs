@@ -19,6 +19,7 @@ public sealed class ApiExceptionFilter(ILogger<ApiExceptionFilter> logger) : IEx
         var status = exception switch
         {
             ApiException api => api.StatusCode,
+            BadHttpRequestException badRequest => badRequest.StatusCode, // e.g. 413 body too large (it is an IOException, so must come first)
             OperationCanceledException => ClientClosedRequest,
             FileNotFoundException or DirectoryNotFoundException => StatusCodes.Status404NotFound,
             UnauthorizedAccessException => StatusCodes.Status403Forbidden,

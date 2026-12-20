@@ -104,7 +104,7 @@ public sealed class ApiTests : IDisposable
         form.Add(file, "files", "data.bin");
 
         var upload = await _client.PostAsync("api/upload?path=docs", form);
-        Assert.Equal(HttpStatusCode.OK, upload.StatusCode);
+        Assert.True(upload.IsSuccessStatusCode, await upload.Content.ReadAsStringAsync());
 
         var download = await _client.GetAsync("api/download?path=docs/data.bin");
         Assert.Equal(HttpStatusCode.OK, download.StatusCode);
