@@ -3,6 +3,7 @@ using System.Threading.RateLimiting;
 using MapLarge.FileBrowser.Configuration;
 using MapLarge.FileBrowser.Infrastructure;
 using MapLarge.FileBrowser.Services;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.Extensions.Options;
 
