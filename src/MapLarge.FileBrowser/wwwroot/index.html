@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MapLarge File Browser</title>
+  <link rel="stylesheet" href="css/app.css">
+  <!-- ES module: deferred automatically, so the DOM below exists when it runs. -->
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <!-- This page is a static shell. Every list, link and number inside the dialog is rendered by JavaScript. -->
+  <main>
+    <h1>File Browser</h1>
+    <p>Browse, search, upload and download files in the server's home directory.</p>
+    <button id="fb-open" type="button">Open file browser</button>
+  </main>
+
+  <dialog id="fb-dialog" aria-labelledby="fb-title">
+    <header class="fb-header">
+      <h2 id="fb-title">Files</h2>
+      <button id="fb-close" type="button" aria-label="Close">&times;</button>
+    </header>
+
+    <nav id="fb-crumbs" class="fb-crumbs" aria-label="Current folder"></nav>
+
+    <div id="fb-toolbar" class="fb-toolbar">
+      <input id="fb-search" type="search" placeholder="Search here and below (wildcards * ? work)" aria-label="Search" autocomplete="off">
+      <button type="button" data-action="up" title="Parent folder">Up</button>
+      <button type="button" data-action="refresh">Refresh</button>
+      <button type="button" data-action="upload">Upload…</button>
+      <button type="button" data-action="mkdir">New folder</button>
+      <span class="fb-divider" aria-hidden="true"></span>
+      <button type="button" data-action="copy" data-needs-selection>Copy to…</button>
+      <button type="button" data-action="move" data-needs-selection>Move to…</button>
+      <button type="button" data-action="delete" data-needs-selection>Delete</button>
+      <input id="fb-file-input" type="file" multiple hidden>
+    </div>
+
+    <p id="fb-summary" class="fb-summary"></p>
+    <div class="fb-table-wrap">
+      <table id="fb-table" class="fb-table"></table>
+    </div>
+    <nav id="fb-pager" class="fb-pager" aria-label="Pages"></nav>
+    <p id="fb-status" class="fb-status" role="status" aria-live="polite"></p>
+    <p class="fb-hint">Tip: drop files anywhere in this window to upload them to the current folder.</p>
+  </dialog>
+</body>
+</html>

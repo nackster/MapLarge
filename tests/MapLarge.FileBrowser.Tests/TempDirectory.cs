@@ -1,0 +1,29 @@
+namespace MapLarge.FileBrowser.Tests;
+
+/// <summary>A unique, throw-away folder for one test class; deleted on Dispose.</summary>
+public sealed class TempDirectory : IDisposable
+{
+    public string Root { get; } = Path.Combine(Path.GetTempPath(), "filebrowser-tests-" + Guid.NewGuid().ToString("N"));
+
+    public TempDirectory() => Directory.CreateDirectory(Root);
+
+    /// <summary>Creates a file (and its folders) with the given text. Path uses '/'.</summary>
+    public string File(string relativePath, string content = "")
+    {
+        var full = Path.Combine(Root, relativePath.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        System.IO.File.WriteAllText(full, content);
+        return full;
+    }
+
+    public string Folder(string relativePath) =>
+        Directory.CreateDirectory(Path.Combine(Root, relativePath.Replace('/', Path.DirectorySeparatorChar))).FullName;
+
+    public string PathOf(string relativePath) => Path.Combine(Root, relativePath.Replace('/', Path.DirectorySeparatorChar));
+
+    public void Dispose()
+    {
+        try { Directory.Delete(Root, recursive: true); }
+        catch (IOException) { /* a test may still hold a handle; temp folder is cleaned eventually */ }
+    }
+}

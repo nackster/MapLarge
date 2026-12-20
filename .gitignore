@@ -1,0 +1,11 @@
+bin/
+obj/
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+TestResults/
+
+# Default home directory: files users upload at runtime
+src/MapLarge.FileBrowser/data/

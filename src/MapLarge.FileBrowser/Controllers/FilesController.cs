@@ -1,0 +1,112 @@
+using MapLarge.FileBrowser.Infrastructure;
+using MapLarge.FileBrowser.Models;
+using MapLarge.FileBrowser.Services;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.StaticFiles;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Net.Http.Headers;
+
+namespace MapLarge.FileBrowser.Controllers;
+
+/// <summary>
+/// The JSON Web API. Deliberately thin: it reads the HTTP request, calls <see cref="FileSystemService"/>
+/// and returns the result. Validation and error mapping live elsewhere (service + ApiExceptionFilter).
+///
+///   GET  api/browse?path=&amp;sort=&amp;desc=&amp;skip=&amp;take=   one page of a folder
+///   GET  api/search?path=&amp;q=&amp;sort=&amp;desc=              recursive name search
+///   GET  api/stats?path=                               recursive folder size
+///   GET  api/download?path=                            file bytes (supports HTTP Range)
+///   POST api/upload?path=&amp;overwrite=                    multipart file upload (streamed)
+///   POST api/folder | rename | move | copy | delete    changes, JSON body
+/// </summary>
+[ApiController]
+[Route("api")]
+public sealed class FilesController(FileSystemService files) : ControllerBase
+{
+    private static readonly FileExtensionContentTypeProvider ContentTypes = new();
+
+    [HttpGet("browse")]
+    public DirectoryListing Browse(string? path, SortField sort = SortField.Name, bool desc = false, int skip = 0, int take = 200)
+        => files.Browse(path, sort, desc, skip, take);
+
+    /// <remarks>
+    /// The CancellationToken is HttpContext.RequestAborted: when the user types another letter the browser
+    /// aborts the old fetch, and the server stops scanning the disk for it.
+    /// </remarks>
+    [HttpGet("search")]
+    [EnableRateLimiting(RateLimitPolicies.DiskScan)]
+    public SearchResult Search(string? path, string q, SortField sort = SortField.Name, bool desc = false, CancellationToken ct = default)
+        => files.Search(path, q, sort, desc, ct);
+
+    [HttpGet("stats")]
+    [EnableRateLimiting(RateLimitPolicies.DiskScan)]
+    public FolderStats Stats(string? path, CancellationToken ct = default)
+        => files.GetFolderStats(path, ct);
+
+    /// <summary>
+    /// Streams the file straight from disk (never loaded into memory). Range support lets browsers resume
+    /// downloads and seek in video/audio.
+    /// </summary>
+    [HttpGet("download")]
+    public IActionResult Download(string path)
+    {
+        var fullPath = files.ResolveFile(path);
+        if (!ContentTypes.TryGetContentType(fullPath, out var contentType))
+            contentType = "application/octet-stream";
+        return PhysicalFile(fullPath, contentType, Path.GetFileName(fullPath), enableRangeProcessing: true);
+    }
+
+    /// <summary>
+    /// Reads the multipart body section by section and pipes each file straight to disk. Unlike binding
+    /// IFormFile, nothing is buffered in memory or in a temp copy first, so a 1 GB upload uses ~80 KB of RAM.
+    /// </summary>
+    [HttpPost("upload")]
+    public async Task<IReadOnlyList<FileEntry>> Upload(string? path, bool overwrite = false, CancellationToken ct = default)
+    {
+        if (!MediaTypeHeaderValue.TryParse(Request.ContentType, out var mediaType)
+            || !mediaType.MediaType.Equals("multipart/form-data", StringComparison.OrdinalIgnoreCase))
+            throw ApiException.BadRequest("Expected a multipart/form-data request.");
+
+        var boundary = HeaderUtilities.RemoveQuotes(mediaType.Boundary).Value;
+        if (string.IsNullOrEmpty(boundary)) throw ApiException.BadRequest("Missing multipart boundary.");
+
+        var reader = new MultipartReader(boundary, Request.Body);
+        var saved = new List<FileEntry>();
+
+        for (var section = await reader.ReadNextSectionAsync(ct); section is not null; section = await reader.ReadNextSectionAsync(ct))
+        {
+            if (!ContentDispositionHeaderValue.TryParse(section.ContentDisposition, out var disposition)
+                || !disposition.IsFileDisposition())
+                continue; // ignore ordinary form fields
+
+            // filename* (RFC 5987) carries non-ASCII names; fall back to the plain filename.
+            var rawName = disposition.FileNameStar.HasValue ? disposition.FileNameStar : disposition.FileName;
+            var fileName = Path.GetFileName(HeaderUtilities.RemoveQuotes(rawName).Value);
+
+            saved.Add(await files.SaveFileAsync(path, fileName, section.Body, overwrite, ct));
+        }
+
+        if (saved.Count == 0) throw ApiException.BadRequest("The request did not contain any files.");
+        return saved;
+    }
+
+    [HttpPost("folder")]
+    public FileEntry CreateFolder(CreateFolderRequest request) => files.CreateFolder(request.Path, request.Name);
+
+    [HttpPost("rename")]
+    public FileEntry Rename(RenameRequest request) => files.Rename(request.Path, request.NewName);
+
+    [HttpPost("move")]
+    public OperationResult Move(TransferRequest request, CancellationToken ct = default)
+        => files.Transfer(request.Sources, request.Destination, copy: false, ct);
+
+    [HttpPost("copy")]
+    public OperationResult Copy(TransferRequest request, CancellationToken ct = default)
+        => files.Transfer(request.Sources, request.Destination, copy: true, ct);
+
+    /// <remarks>POST rather than DELETE because it takes a list in the body (some proxies drop DELETE bodies).</remarks>
+    [HttpPost("delete")]
+    public OperationResult Delete(DeleteRequest request, CancellationToken ct = default)
+        => files.Delete(request.Paths, ct);
+}
