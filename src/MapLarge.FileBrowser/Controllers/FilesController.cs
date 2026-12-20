@@ -62,6 +62,7 @@ public sealed class FilesController(FileSystemService files) : ControllerBase
     /// IFormFile, nothing is buffered in memory or in a temp copy first, so a 1 GB upload uses ~80 KB of RAM.
     /// </summary>
     [HttpPost("upload")]
+    [DisableFormValueModelBinding] // otherwise MVC reads the whole body before we can stream it
     public async Task<IReadOnlyList<FileEntry>> Upload(string? path, bool overwrite = false, CancellationToken ct = default)
     {
         if (!MediaTypeHeaderValue.TryParse(Request.ContentType, out var mediaType)
