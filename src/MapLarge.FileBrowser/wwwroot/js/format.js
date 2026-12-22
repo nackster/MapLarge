@@ -19,6 +19,9 @@ export const formatDate = iso => dateFormat.format(new Date(iso));
 /** "1 file" / "3 files", with thousands separators. */
 export const plural = (count, word) => `${count.toLocaleString()} ${word}${count === 1 ? '' : 's'}`;
 
+/** "docs/2024/a.txt" -> "docs/2024"; a top-level item -> "" (Home). */
+export const parentPath = path => path.slice(0, Math.max(0, path.lastIndexOf('/')));
+
 const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 
 /**

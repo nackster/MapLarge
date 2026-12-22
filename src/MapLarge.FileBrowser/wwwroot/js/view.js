@@ -7,7 +7,7 @@
 
 import { toHash } from './router.js';
 import { downloadUrl } from './api.js';
-import { escapeHtml as h, formatBytes, formatDate, plural } from './format.js';
+import { escapeHtml as h, formatBytes, formatDate, parentPath, plural } from './format.js';
 
 const COLUMNS = [
   { key: 'name', label: 'Name' },
@@ -95,7 +95,7 @@ function row(entry, state, isSearch) {
 
 /** In search results: link to the folder that contains the match. */
 function parentLink(path, state) {
-  const parent = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+  const parent = parentPath(path);
   return `<a href="${h(toHash({ path: parent, sort: state.sort, desc: state.desc }))}">/${h(parent)}</a>`;
 }
 

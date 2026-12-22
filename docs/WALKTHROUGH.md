@@ -338,25 +338,28 @@ to reason about and test (I ran it under Node to check the escaping).
 
 ### `js/app.js` (the component / controller)
 
-`FileBrowser` class with private fields (`#state`, `#data`, `#loading`, `#selection`, `#el`):
+`FileBrowser` class with four private fields: `#router`, `#el` (DOM elements), `#state` (what the URL says
+to show) and `#request` (the running list/search request, so it can be cancelled).
 
 - **Constructor** – looks up DOM elements once, binds events, subscribes to the router, and renders the
   current URL immediately (that is what makes a pasted deep link open the dialog on page load).
 - **`#bindEvents`**
   - Open button → `router.go({})`; close button/`Escape` → dialog `close` event → `router.clear()`.
   - Search box → debounced `router.go({ q })`.
-  - **Event delegation**: one `click` listener on the toolbar, one `click` and one `change` listener
-    on the table. Rows are replaced on every render; delegated listeners never need re-attaching and
-    there are 3 listeners instead of thousands.
+  - **Event delegation**: one `click` listener on the dialog serves every `data-action` button, and one
+    `change` listener serves every checkbox. Rows are replaced on every render; delegated listeners never
+    need re-attaching.
   - Drag-and-drop anywhere on the dialog → upload.
 - **`#onRoute(state)`** – opens/closes the dialog, syncs the search box (but not while the user is typing
   in it), clears stale status, then `#load()`.
 - **`#load()`** – aborts the previous request (`AbortController`), fetches browse or search, renders.
-  `AbortError` is ignored (a newer request superseded it). A page number past the end (e.g. after a delete)
-  redirects to the last page. `aria-busy` dims the table while loading.
-- **`#render()`** – writes the four regions and resets selection.
-- **Actions** – Up, Refresh, Upload, New folder, Copy to…, Move to…, Delete, Rename, folder size.
-  Simple `prompt`/`confirm` dialogs keep the UI code small.
+  Errors from an aborted request are ignored (a newer one replaced it). A page number past the end (e.g.
+  after a delete) redirects to the last page. `aria-busy` dims the table while loading.
+- **`#render(data)`** – writes the four regions. `null` means the folder is missing: only the breadcrumbs stay.
+- **`#selected`** – reads the ticked checkboxes. There is no second copy of the selection to keep in sync,
+  so a re-render clears it automatically.
+- **`#onAction(button)`** – one `switch` for every button. Row buttons carry their own path; toolbar buttons
+  act on the ticked rows. Simple `prompt`/`confirm` dialogs keep the UI code small.
 - **`#upload`** – shows progress; on `409` asks whether to overwrite and retries with `overwrite=true`.
 - **`#mutate(label, op)`** – shared wrapper for every change: status message, per-item failure
   report for batch results, then reload the view.
@@ -364,7 +367,7 @@ to reason about and test (I ran it under Node to check the escaping).
 ### `js/format.js`
 
 `formatBytes` (1024-based, "1.5 KB"), `formatDate` (one cached `Intl.DateTimeFormat`, since creating
-formatters is slow), `plural`, `escapeHtml`, `debounce`.
+formatters is slow), `parentPath`, `plural`, `escapeHtml`, `debounce`.
 
 ### `css/app.css`
 
