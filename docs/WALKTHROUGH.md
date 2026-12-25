@@ -1,7 +1,7 @@
 # Code walkthrough
 
 This document explains how the app works, file by file, and why it is built the way it is.
-Read it top to bottom once; after that, use the headings as a map during the code review.
+Read it top to bottom once; after that, the headings work as a map.
 
 - [1. The big picture](#1-the-big-picture)
 - [2. What happens on a request](#2-what-happens-on-a-request)
@@ -11,7 +11,6 @@ Read it top to bottom once; after that, use the headings as a map during the cod
 - [6. Security](#6-security)
 - [7. Tests](#7-tests)
 - [8. Trade-offs and what I would do next](#8-trade-offs-and-what-i-would-do-next)
-- [9. Likely interview questions](#9-likely-interview-questions)
 
 ---
 
@@ -98,10 +97,10 @@ Top to bottom:
 | `AddControllers(... ApiExceptionFilter)` | MVC controllers + global error mapping. | |
 | `AddResponseCompression` (Brotli, Gzip, `Fastest`) | Compresses JSON. | A 10,000-entry listing is ~1 MB of JSON → ~100 KB on the wire. `Fastest` keeps CPU low under load. |
 | `AddRateLimiter` → concurrency limiter `disk-scan` | At most `ProcessorCount` searches/size scans run at once, 100 queue, then `429`. | Searches are the only expensive calls. Without a cap, a burst could tie up thread-pool threads and slow down everything else. |
+| `Cache-Control: no-cache` | Browsers may keep a copy but must check it is current (a cheap `304` if so). | Without the header browsers guess, and can keep running old JavaScript after an update. |
 | `UseWhen(!/api/download, UseResponseCompression)` | Compression for everything except downloads. | Downloads are often already compressed (zip, jpg) and compression would break HTTP range requests. |
 | `UseDefaultFiles` / `UseStaticFiles` | Serves `wwwroot/index.html` for `/`, plus JS/CSS. | The SPA is static files only. |
 | `UseRouting` / `UseRateLimiter` / `MapControllers` | Endpoint routing; limiter must run after routing to see the `[EnableRateLimiting]` metadata. | |
-| `public partial class Program { }` | Makes `Program` visible to `WebApplicationFactory<Program>` in tests. | |
 
 ### `Configuration/FileBrowserOptions.cs`
 
@@ -160,6 +159,8 @@ that), no validation logic (the service and `PathResolver` do that).
   3. `Path.Combine(Root, rel)` then `Path.GetFullPath` – this collapses `.` and `..`, so the check
      below sees the *real* target.
   4. `IsSameOrDescendant(full, Root)` or 400.
+  5. No folder on the way down may be a link. `GetFullPath` only looks at the text, so a link inside
+     home could otherwise lead outside it. The home directory itself may be a link.
 - **`IsSameOrDescendant`**: segment-aware prefix check. A naive `StartsWith` would accept
   `C:\data2` as inside `C:\data`; we also require the next character to be a separator.
   Comparison is case-insensitive on Windows, case-sensitive on Linux.
@@ -192,9 +193,10 @@ that), no validation logic (the service and `PathResolver` do that).
   - Client went away → `OperationCanceledException` propagates → 499, no work wasted.
   - Our time budget fired → caught by `catch ... when (!cancellationToken.IsCancellationRequested)` →
     return partial results with `TimedOut = true`.
-- `RecursiveOptions` skip hidden/system entries and **reparse points** (symlinks/junctions): avoids
-  infinite loops and links that point outside the home directory. `IgnoreInaccessible` skips folders we
-  can't read instead of failing the whole search.
+- Hidden, system and unreadable entries are skipped (the .NET defaults). **Links** (symlinks/junctions) are
+  skipped by `IsLink`, here and in every other scan: they could loop forever or lead outside home. It checks
+  the free `ReparsePoint` attribute first and only then asks the disk, because OneDrive files carry that
+  attribute too without being links.
 
 **`GetFolderStats`**
 - Same enumerator, but the transform reduces each entry to one `long` (`-1` folder, else size), so there
@@ -219,10 +221,11 @@ that), no validation logic (the service and `PathResolver` do that).
 Windows would otherwise report as "already exists".
 
 **`Transfer` (move/copy) and `Delete`** go through `RunBatch`:
-- Per item: success → add to `Succeeded`; *expected* failure (`ApiException`, `IOException`,
-  `UnauthorizedAccessException`, `ArgumentException`) → add to `Failed`. Unexpected exceptions still bubble
+- Per item: success → add to `Succeeded`; *expected* failure (anything `ApiException.From` recognizes) →
+  add to `Failed`. Unexpected exceptions still bubble
   up (they are bugs, not user errors).
-- `Distinct` removes duplicate paths; `finally` invalidates caches if anything changed, even if cancelled.
+- `Distinct` removes duplicate paths; `finally` always clears the cached sizes: a folder delete that
+  fails halfway has still removed files.
 - A folder cannot be moved/copied into itself or a descendant (would recurse forever).
 - `CopyDirectory` uses an explicit `Stack` instead of recursion, so a very deep tree can't overflow the
   call stack.
@@ -247,20 +250,23 @@ An exception that carries an HTTP status, with `BadRequest/NotFound/Conflict` fa
 service report "expected" problems without depending on MVC types (`IActionResult`), and keeps
 controllers free of `try/catch`.
 
-### `Infrastructure/ApiExceptionFilter.cs`
-
-Global MVC exception filter → RFC 7807 ProblemDetails:
+`From(exception)` is the one place that decides which system errors are expected and what the user reads.
+The original text is replaced because .NET puts full server paths in it ("Access to C:\Users\... denied").
 
 | Exception | Status |
 |---|---|
 | `ApiException` | its own status |
 | `BadHttpRequestException` | its own status (e.g. 413 body too large). Must come before `IOException` because it inherits from it. |
-| `OperationCanceledException` | 499 (client closed request) |
 | `FileNotFound` / `DirectoryNotFound` | 404 |
 | `UnauthorizedAccessException` | 403 |
+| other `IOException` | 409 (file in use, disk full, …) |
 | `ArgumentException` | 400 |
-| other `IOException` | 409 (file in use, already exists, …) |
-| anything else | not handled → 500 (it's a bug and should look like one) |
+| anything else | `null` → 500 (it's a bug and should look like one) |
+
+### `Infrastructure/ApiExceptionFilter.cs`
+
+Global MVC exception filter. It asks `ApiException.From` for the status and message and returns them as RFC 7807
+ProblemDetails. A cancelled request becomes 499 (client closed request). The original message is logged.
 
 ### `Infrastructure/DisableFormValueModelBindingAttribute.cs`
 
@@ -404,7 +410,8 @@ result limit and time budget; folder stats is O(entries in subtree), amortized b
 - **Path traversal**: every client path → `PathResolver.ToFullPath` (normalize, reject rooted,
   `GetFullPath`, segment-aware containment check). Unit-tested with `..`, `..\..`, `docs/../../x`,
   drive paths and the `C:\data` vs `C:\data2` prefix trap.
-- **Symlinks/junctions** are skipped during recursive scans (no loops, no escaping via links).
+- **Symlinks/junctions** are never listed, searched, copied or opened, even by typing the path.
+- **Error messages** never contain server paths; the original text goes to the server log only.
 - **Names** from users are validated (`ValidateName`); uploaded file names are reduced to the file name.
 - **XSS**: all user-controlled text escaped in `view.js`; server returns JSON only.
 - **Resource limits**: page size, search result limit, search timeout, upload size, concurrency limit.
@@ -416,7 +423,7 @@ result limit and time budget; folder stats is O(entries in subtree), amortized b
 
 ## 7. Tests
 
-`tests/MapLarge.FileBrowser.Tests` (xUnit), 59 tests, run on Windows and Linux by GitHub Actions
+`tests/MapLarge.FileBrowser.Tests` (xUnit), 61 tests, run on Windows and Linux by GitHub Actions
 (`.github/workflows/build.yml`).
 
 - `PathResolverTests` – traversal attacks, absolute paths, prefix trap, round-tripping, name validation.
@@ -424,7 +431,7 @@ result limit and time budget; folder stats is O(entries in subtree), amortized b
 - `FileSystemServiceTests` – real temp folders: folders-first, natural sort, size sort, paging totals,
   404/400, recursive + wildcard search, folder matches, result limit, cancellation, stats + cache
   invalidation, upload conflict/overwrite and no leftover temp files, create/rename, copy tree,
-  move, per-item batch failures, "can't move into itself", "can't delete home".
+  move, links that lead outside home, stale sizes after a half-failed delete, per-item batch failures, "can't move into itself", "can't delete home".
 - `ApiTests` – the whole app in memory via `WebApplicationFactory<Program>`, pointed at a temp home dir
   through the same config key used in production: static SPA served, JSON shape, case-insensitive sort,
   traversal → `problem+json`, 404, search, missing `q` → 400, upload → download byte-for-byte round trip,
@@ -444,45 +451,3 @@ result limit and time budget; folder stats is O(entries in subtree), amortized b
 | Copy is synchronous per file | Simple; runs inside a request | Background job + progress for very large copies |
 | Hash routing | Works with a static server, no fallback routes | History API paths with a server fallback to `index.html` |
 | No auth | Out of scope for the exercise | Cookie/JWT auth, per-user home directories |
-
----
-
-## 9. Likely interview questions
-
-**How do you stop someone reading `C:\Windows\win.ini`?**
-All client paths are relative; `PathResolver.ToFullPath` rejects rooted paths, normalizes `..` with
-`GetFullPath`, and then checks the result is the home dir or *inside* it (segment-aware, so `data2`
-doesn't pass for `data`). Symlinks are skipped in recursive scans.
-
-**Why `FileSystemEnumerable` instead of `Directory.GetFiles` / `DirectoryInfo`?**
-It lets me filter and project on the raw OS entry (a `ref struct`) before anything is allocated. For search
-that means non-matching files cost no allocations at all; for listings, no `FileInfo` object per entry.
-
-**What happens if a user searches the whole disk?**
-The scan is bounded three ways: result limit (early `break`), time budget (partial results flagged
-`TimedOut`), and the client's cancellation (typing again aborts it). The concurrency limiter caps how many
-run at once.
-
-**Why is upload not using `IFormFile`?**
-`IFormFile` buffers the file before the action runs (writes it twice). Streaming with `MultipartReader`
-writes once and keeps memory flat. The catch: MVC's form value provider would read the body first, hence
-`[DisableFormValueModelBinding]`.
-
-**Why write uploads to a temp file first?**
-Atomic replace: readers never see a partial file, and cancelled uploads leave nothing behind.
-
-**How is UI state kept in the URL?**
-`router.js`: the hash encodes folder, search, sort, direction and page. Every action changes the URL; the
-`hashchange` event triggers the render. Back/forward, refresh and shared links restore exactly the same view.
-
-**Why are there so few event listeners?**
-Event delegation: one listener on the table handles every row's buttons and checkboxes, so re-rendering
-rows never requires re-binding.
-
-**How would you scale this to many servers?**
-The app is stateless; put several instances behind a load balancer pointing at shared storage. The only
-per-instance state is the folder-size cache, which is safe to have per instance (it's a short-TTL hint);
-for cross-instance invalidation use a distributed cache or pub/sub.
-
-**What's the complexity of the natural sort comparer?**
-O(len) per comparison, no allocations; the sort is O(n log n) comparisons.

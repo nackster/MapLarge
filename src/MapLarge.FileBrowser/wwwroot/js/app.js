@@ -37,7 +37,8 @@ export class FileBrowser {
     open.addEventListener('click', () => this.#router.go({}));
     close.addEventListener('click', () => dialog.close());
     // Fires for the close button AND the Escape key: drop the route so the URL matches the UI.
-    dialog.addEventListener('close', () => { if (this.#router.current) this.#router.clear(); });
+    // It can arrive late, so check that the dialog has not been reopened (e.g. with Back) meanwhile.
+    dialog.addEventListener('close', () => { if (!dialog.open && this.#router.current) this.#router.clear(); });
 
     // One listener for every button, including table rows that do not exist yet (event delegation).
     dialog.addEventListener('click', e => {
@@ -55,7 +56,8 @@ export class FileBrowser {
     // Search as you type. The first keystroke pushes a history entry (Back returns to the folder);
     // later ones replace it.
     const runSearch = debounce(q => {
-      if (q !== this.#state?.q) this.#router.go({ q, page: 1 }, { replace: Boolean(this.#state?.q) });
+      if (!dialog.open || q === this.#state.q) return; // closed while waiting, or nothing changed
+      this.#router.go({ q, page: 1 }, { replace: Boolean(this.#state.q) });
     }, SEARCH_DELAY_MS);
     search.addEventListener('input', () => runSearch(search.value.trim()));
 

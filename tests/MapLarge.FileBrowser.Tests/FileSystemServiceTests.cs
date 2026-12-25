@@ -247,5 +247,45 @@ public sealed class FileSystemServiceTests : IDisposable
         Assert.True(Directory.Exists(_temp.Root));
     }
 
+    [Fact]
+    public void Delete_that_fails_halfway_still_refreshes_folder_sizes_and_hides_server_paths()
+    {
+        if (!OperatingSystem.IsWindows()) return; // Linux allows deleting read-only files
+
+        var service = CreateService();
+        service.GetFolderStats(null, CancellationToken.None);
+        File.SetAttributes(_temp.PathOf("docs/report2.pdf"), FileAttributes.ReadOnly);
+
+        var failure = Assert.Single(service.Delete(new[] { "docs" }, CancellationToken.None).Failed);
+
+        File.SetAttributes(_temp.PathOf("docs/report2.pdf"), FileAttributes.Normal);
+        Assert.DoesNotContain(_temp.Root, failure.Error);
+        Assert.False(service.GetFolderStats(null, CancellationToken.None).Cached);
+    }
+
+    // ---- Links ------------------------------------------------------------------------------------
+
+    [Fact]
+    public void Links_out_of_the_home_directory_are_not_listed_followed_or_copied()
+    {
+        using var outside = new TempDirectory();
+        outside.File("secret.txt", "secret");
+        _temp.Link("docs/link", outside.Root);
+        _temp.Folder("backup");
+        Assert.True(File.Exists(_temp.PathOf("docs/link/secret.txt"))); // the link itself works
+
+        var service = CreateService();
+
+        Assert.DoesNotContain("link", Names(service.Browse("docs", SortField.Name, false, 0, 100).Entries));
+        Assert.Empty(service.Search(null, "secret", SortField.Name, false, CancellationToken.None).Entries);
+        Assert.Equal(21, service.GetFolderStats(null, CancellationToken.None).TotalSize);
+        Assert.Throws<ApiException>(() => service.Browse("docs/link", SortField.Name, false, 0, 100));
+        Assert.Throws<ApiException>(() => service.ResolveFile("docs/link/secret.txt"));
+
+        Assert.Empty(service.Transfer(new[] { "docs" }, "backup", copy: true, CancellationToken.None).Failed);
+        Assert.False(Path.Exists(_temp.PathOf("backup/docs/link")));
+        Assert.True(File.Exists(_temp.PathOf("backup/docs/nested/deep-report.txt")));
+    }
+
     private static MemoryStream Content(string text) => new(Encoding.UTF8.GetBytes(text));
 }

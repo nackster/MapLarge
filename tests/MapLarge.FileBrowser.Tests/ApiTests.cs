@@ -40,6 +40,7 @@ public sealed class ApiTests : IDisposable
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
+        Assert.True(response.Headers.CacheControl?.NoCache); // an update must reach the browser
     }
 
     [Fact]

@@ -61,6 +61,14 @@ var app = builder.Build();
 
 app.Logger.LogInformation("Serving files from {HomeDirectory}", app.Services.GetRequiredService<PathResolver>().Root);
 
+// "no-cache" = the browser may keep a copy but must ask if it is still current (304 if so). Without it,
+// browsers guess, and can keep running old JavaScript after an update.
+app.Use((context, next) =>
+{
+    context.Response.Headers.CacheControl = "no-cache";
+    return next(context);
+});
+
 // Don't compress file downloads: they are often already compressed (zip, jpg, mp4) and compression
 // would also break HTTP range requests (resumable downloads / video seeking).
 app.UseWhen(ctx => !ctx.Request.Path.StartsWithSegments("/api/download"), branch => branch.UseResponseCompression());
@@ -72,6 +80,3 @@ app.UseRateLimiter();
 app.MapControllers();
 
 app.Run();
-
-// Lets the integration tests (WebApplicationFactory<Program>) reference the entry point.
-public partial class Program { }

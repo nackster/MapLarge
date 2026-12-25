@@ -8,7 +8,7 @@ namespace MapLarge.FileBrowser.Services;
 ///
 /// This is the security boundary of the app: every path that comes from a client goes through
 /// <see cref="ToFullPath"/>, which rejects anything that would land outside the home directory
-/// ("../../Windows", "C:\Windows", "docs/../../secret").
+/// ("../../Windows", "C:\Windows", "docs/../../secret", or a link that points somewhere else).
 /// </summary>
 public sealed class PathResolver
 {
@@ -61,8 +61,18 @@ public sealed class PathResolver
         if (!IsSameOrDescendant(full, Root))
             throw ApiException.BadRequest("Path is outside the home directory.");
 
+        // GetFullPath only looks at the text. A link inside the home directory could still lead out of it,
+        // so no folder on the way down may be one. (The home directory itself may be a link.)
+        for (var current = full; current.Length > Root.Length; current = Path.GetDirectoryName(current)!)
+        {
+            if (IsLink(current)) throw ApiException.BadRequest("Links cannot be opened.");
+        }
+
         return full;
     }
+
+    /// <summary>True for symbolic links and Windows junctions; false for anything else, or if nothing is there.</summary>
+    public static bool IsLink(string path) => new FileInfo(path).LinkTarget is not null;
 
     /// <summary>Absolute path -> client path ("" for the home directory, '/' separators).</summary>
     public string ToRelativePath(string fullPath)

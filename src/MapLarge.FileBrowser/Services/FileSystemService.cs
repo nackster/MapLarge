@@ -26,22 +26,9 @@ public sealed class FileSystemService
 {
     private const int CopyBufferSize = 81_920; // below the 85 KB large-object-heap threshold
 
-    /// <summary>One folder level. The defaults skip Hidden and System entries and inaccessible items.</summary>
-    private static readonly EnumerationOptions ListOptions = new()
-    {
-        IgnoreInaccessible = true,
-    };
-
-    /// <summary>
-    /// Whole tree. Reparse points (symlinks, junctions) are skipped so a link cannot cause an endless loop
-    /// or lead the scan outside the home directory.
-    /// </summary>
-    private static readonly EnumerationOptions RecursiveOptions = new()
-    {
-        IgnoreInaccessible = true,
-        RecurseSubdirectories = true,
-        AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint,
-    };
+    // Both skip hidden, system and inaccessible items (the .NET defaults). Links are skipped by IsLink.
+    private static readonly EnumerationOptions OneFolder = new();
+    private static readonly EnumerationOptions WholeTree = new() { RecurseSubdirectories = true };
 
     private readonly PathResolver _paths;
     private readonly FileBrowserOptions _options;
@@ -74,7 +61,10 @@ public sealed class FileSystemService
         {
             var name = e.FileName.ToString();
             return CreateEntry(ref e, name, prefix + name);
-        }, ListOptions);
+        }, OneFolder)
+        {
+            ShouldIncludePredicate = (ref FileSystemEntry e) => !IsLink(ref e),
+        };
 
         var all = new List<FileEntry>();
         int fileCount = 0, folderCount = 0;
@@ -120,14 +110,16 @@ public sealed class FileSystemService
             // Only runs for entries that passed the predicate below, so only matches allocate strings.
             var name = e.FileName.ToString();
             return CreateEntry(ref e, name, _paths.ToRelativePath(e.ToFullPath()));
-        }, RecursiveOptions)
+        }, WholeTree)
         {
+            ShouldRecursePredicate = (ref FileSystemEntry e) => !IsLink(ref e),
             ShouldIncludePredicate = (ref FileSystemEntry e) =>
             {
                 token.ThrowIfCancellationRequested(); // checked per entry, so even a huge scan stops promptly
-                return useWildcards
+                var isMatch = useWildcards
                     ? FileSystemName.MatchesSimpleExpression(term, e.FileName, ignoreCase: true)
                     : e.FileName.Contains(term.AsSpan(), StringComparison.OrdinalIgnoreCase);
+                return isMatch && !IsLink(ref e);
             },
         };
 
@@ -177,12 +169,13 @@ public sealed class FileSystemService
 
         // Each entry is reduced to a single number: -1 for a folder, otherwise the file size.
         var sizes = new FileSystemEnumerable<long>(fullPath,
-            (ref FileSystemEntry e) => e.IsDirectory ? -1L : e.Length, RecursiveOptions)
+            (ref FileSystemEntry e) => e.IsDirectory ? -1L : e.Length, WholeTree)
         {
-            ShouldIncludePredicate = (ref FileSystemEntry _) =>
+            ShouldRecursePredicate = (ref FileSystemEntry e) => !IsLink(ref e),
+            ShouldIncludePredicate = (ref FileSystemEntry e) =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                return true;
+                return !IsLink(ref e);
             },
         };
 
@@ -326,8 +319,8 @@ public sealed class FileSystemService
     }
 
     /// <summary>
-    /// Copies a folder tree. Uses an explicit stack instead of recursion, so a very deep tree cannot
-    /// overflow the call stack.
+    /// Copies a folder tree, leaving out links. Uses an explicit stack instead of recursion, so a very deep
+    /// tree cannot overflow the call stack.
     /// </summary>
     private static void CopyDirectory(string source, string target, CancellationToken cancellationToken)
     {
@@ -340,11 +333,14 @@ public sealed class FileSystemService
             var (from, to) = pending.Pop();
             Directory.CreateDirectory(to);
 
-            foreach (var file in Directory.EnumerateFiles(from))
-                File.Copy(file, Path.Combine(to, Path.GetFileName(file)));
+            foreach (var item in new DirectoryInfo(from).EnumerateFileSystemInfos())
+            {
+                if (item.LinkTarget is not null) continue;
 
-            foreach (var folder in Directory.EnumerateDirectories(from))
-                pending.Push((folder, Path.Combine(to, Path.GetFileName(folder))));
+                var itemTarget = Path.Combine(to, item.Name);
+                if (item is FileInfo file) file.CopyTo(itemTarget);
+                else pending.Push((item.FullName, itemTarget));
+            }
         }
     }
 
@@ -365,15 +361,15 @@ public sealed class FileSystemService
                 {
                     succeeded.Add(operation(path));
                 }
-                catch (Exception ex) when (ex is ApiException or IOException or UnauthorizedAccessException or ArgumentException)
+                catch (Exception ex) when (ApiException.From(ex) is { } error)
                 {
-                    failed.Add(new OperationError(path, ex.Message));
+                    failed.Add(new OperationError(path, error.Message));
                 }
             }
         }
         finally
         {
-            if (succeeded.Count > 0) InvalidateCaches();
+            InvalidateCaches(); // even if everything "failed": half of a folder may be gone already
         }
         return new OperationResult(succeeded, failed);
     }
@@ -398,6 +394,14 @@ public sealed class FileSystemService
         if (!isDirectory && !File.Exists(fullPath)) throw ApiException.NotFound($"'{path}' was not found.");
         return fullPath;
     }
+
+    /// <summary>
+    /// Links are never listed or followed: they could loop forever or lead outside the home directory.
+    /// The attribute check is free and rules out nearly everything. The second check is needed because
+    /// other files, such as OneDrive placeholders, carry the same attribute.
+    /// </summary>
+    private static bool IsLink(ref FileSystemEntry entry) =>
+        (entry.Attributes & FileAttributes.ReparsePoint) != 0 && PathResolver.IsLink(entry.ToFullPath());
 
     private static FileEntry CreateEntry(ref FileSystemEntry entry, string name, string relativePath) =>
         new(name, relativePath, entry.IsDirectory, entry.IsDirectory ? 0 : entry.Length, entry.LastWriteTimeUtc.UtcDateTime);

@@ -12,4 +12,19 @@ public sealed class ApiException(int statusCode, string message) : Exception(mes
     public static ApiException BadRequest(string message) => new(StatusCodes.Status400BadRequest, message);
     public static ApiException NotFound(string message) => new(StatusCodes.Status404NotFound, message);
     public static ApiException Conflict(string message) => new(StatusCodes.Status409Conflict, message);
+
+    /// <summary>
+    /// Translates an expected failure into a user-facing one; null means unexpected (a bug).
+    /// System messages are replaced because they can contain full server paths ("Access to C:\Users\... denied").
+    /// </summary>
+    public static ApiException? From(Exception exception) => exception switch
+    {
+        ApiException api => api,
+        BadHttpRequestException request => new(request.StatusCode, request.Message), // e.g. 413; is an IOException, so must come first
+        FileNotFoundException or DirectoryNotFoundException => NotFound("The file or folder no longer exists."),
+        UnauthorizedAccessException => new(StatusCodes.Status403Forbidden, "Access denied. The item may be read-only or protected."),
+        IOException => Conflict("The disk operation failed. The item may be in use, or the disk may be full."),
+        ArgumentException => BadRequest("The path is not valid."),
+        _ => null,
+    };
 }
