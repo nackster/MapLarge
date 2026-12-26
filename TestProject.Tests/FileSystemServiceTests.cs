@@ -281,6 +281,31 @@ public sealed class FileSystemServiceTests : IDisposable {
     }
 
     [Fact]
+    public void Copying_onto_a_taken_name_adds_copy_to_the_name() {
+        var service = CreateService();
+        _temp.File("v1.2/a.txt", "x");
+        string CopyHome(string path) =>
+            Assert.Single(service.Transfer(new[] { path }, "", copy: true, CancellationToken.None).Succeeded);
+
+        Assert.Equal("readme - Copy.txt", CopyHome("readme.txt"));
+        Assert.Equal("readme - Copy (2).txt", CopyHome("readme.txt"));
+        Assert.Equal("v1.2 - Copy", CopyHome("v1.2"));
+        Assert.Equal("report1.pdf", CopyHome("docs/report1.pdf")); // the name is free here, so it stays the same
+
+        Assert.Equal("hello", File.ReadAllText(_temp.PathOf("readme - Copy (2).txt")));
+        Assert.True(File.Exists(_temp.PathOf("v1.2 - Copy/a.txt")));
+    }
+
+    [Fact]
+    public void Moving_onto_a_taken_name_fails_and_changes_nothing() {
+        _temp.File("docs/readme.txt", "other");
+
+        Assert.Single(CreateService().Transfer(new[] { "readme.txt" }, "docs", copy: false, CancellationToken.None).Failed);
+        Assert.Equal("hello", File.ReadAllText(_temp.PathOf("readme.txt")));
+        Assert.Equal("other", File.ReadAllText(_temp.PathOf("docs/readme.txt")));
+    }
+
+    [Fact]
     public void A_copy_that_fails_leaves_nothing_behind() {
         if (!OperatingSystem.IsWindows()) return; // other systems do not lock open files
 

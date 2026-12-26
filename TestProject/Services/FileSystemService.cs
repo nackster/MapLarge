@@ -239,7 +239,10 @@ public sealed class FileSystemService {
         return CreateEntry(isDirectory ? new DirectoryInfo(target) : new FileInfo(target));
     }
 
-    /// <summary>Moves or copies each source into the destination folder. Items succeed or fail independently.</summary>
+    /// <summary>
+    /// Moves or copies each source into the destination folder. Items succeed or fail independently. Nothing is
+    /// overwritten: if the name is taken, a copy gets a new name ("a - Copy.txt") and a move fails.
+    /// </summary>
     public OperationResult Transfer(IReadOnlyList<string> sources, string? destination, bool copy, CancellationToken cancellationToken) {
         var (destinationPath, _) = ResolveDirectory(destination);
         return RunBatch(sources, source => TransferOne(source, destinationPath, copy, cancellationToken), cancellationToken);
@@ -266,7 +269,8 @@ public sealed class FileSystemService {
         // Moving/copying "a" into "a/b" would recurse forever (copy) or orphan the tree (move).
         if (isDirectory && PathResolver.IsSameOrDescendant(destinationDirectory, sourcePath))
             throw ApiException.BadRequest("A folder cannot be moved or copied into itself.");
-        if (Path.Exists(target))
+        if (copy) target = FindFreeName(target, isDirectory);
+        else if (Path.Exists(target))
             throw ApiException.Conflict($"'{Path.GetFileName(target)}' already exists in the destination.");
 
         if (isDirectory) {
@@ -282,6 +286,18 @@ public sealed class FileSystemService {
             else File.Move(sourcePath, target);
         }
         return _paths.ToRelativePath(target);
+    }
+
+    /// <summary>The path itself if it is free, else "a - Copy.txt", "a - Copy (2).txt" and so on, like Windows.</summary>
+    private static string FindFreeName(string path, bool isDirectory) {
+        var extension = isDirectory ? "" : Path.GetExtension(path); // a folder called "v1.2" has no extension
+        var withoutExtension = path[..^extension.Length];
+
+        var candidate = path;
+        for (var number = 1; Path.Exists(candidate); number++) {
+            candidate = $"{withoutExtension} - Copy{(number == 1 ? "" : $" ({number})")}{extension}";
+        }
+        return candidate;
     }
 
     /// <summary>
