@@ -21,6 +21,10 @@ Open <https://localhost:7146> and click **Open file browser**. If the browser wa
 `dotnet dev-certs https --trust` once. Or open `TestProject/TestProject.sln` in Visual Studio 2022+, Rider or VS Code
 and press F5.
 
+Using Brave or another less common Chromium browser? Start with **Ctrl+F5** instead. With F5, Visual Studio can mistake
+the closing upload window for the browser closing, and then it stops the app
+([known issue](https://github.com/dotnet/aspnetcore/issues/28547)). Edge works normally.
+
 Run the tests:
 
 ```powershell
