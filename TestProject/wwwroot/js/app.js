@@ -13,9 +13,10 @@ const SEARCH_DELAY_MS = 300;
 
 export class FileBrowser {
   #router = new Router();
-  #el;             // DOM elements, looked up once
-  #state = null;   // what the URL says to show
-  #request = null; // AbortController of the latest list/search request
+  #el;              // DOM elements, looked up once
+  #state = null;    // what the URL says to show
+  #lastGood = null; // the last state that loaded, to return to if the next one fails
+  #request = null;  // AbortController of the latest list/search request
 
   constructor(root) {
     const $ = name => root.querySelector(`#fb-${name}`);
@@ -118,11 +119,16 @@ export class FileBrowser {
         this.#router.go({ page: Math.max(1, Math.ceil(data.total / PAGE_SIZE)) }, { replace: true });
       } else {
         this.#render(data);
+        this.#lastGood = this.#state;
       }
     } catch (err) {
       if (signal.aborted) return; // replaced by a newer request: not an error
+      const failed = this.#state;
+      const previous = this.#lastGood;
+      this.#lastGood = null; // if going back fails too, stop there instead of looping
+      if (previous) this.#router.go(previous, { replace: true }); // stay where the user was
+      if (this.#state === failed) this.#render(null); // nowhere to go back to: show an empty view
       this.#showStatus(err.message, true);
-      this.#render(null); // never leave the previous folder's rows under the new URL
     } finally {
       if (!signal.aborted) this.#el.dialog.removeAttribute('aria-busy');
     }
