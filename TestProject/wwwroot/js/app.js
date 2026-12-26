@@ -145,6 +145,26 @@ export class FileBrowser {
     table.innerHTML = data ? view.table(data.entries, state, isSearch) : '';
     pager.innerHTML = data && !isSearch ? view.pager(data, state, PAGE_SIZE) : '';
     this.#updateToolbar();
+    this.#fillFolderSizes();
+  }
+
+  /**
+   * A folder's size needs a scan of everything inside it, so the list is shown first and the sizes follow.
+   * One at a time, so one user never runs many scans at once. Leaving the view stops the rest.
+   */
+  async #fillFolderSizes() {
+    const { signal } = this.#request;
+    for (const cell of this.#el.table.querySelectorAll('[data-size-of]')) {
+      try {
+        const stats = await api.folderStats(cell.dataset.sizeOf, signal);
+        cell.textContent = formatBytes(stats.totalSize);
+        cell.title = `${plural(stats.fileCount, 'file')}, ${plural(stats.folderCount, 'folder')} inside`;
+      } catch (err) {
+        if (signal.aborted) return;
+        cell.textContent = '—';
+        cell.title = err.message;
+      }
+    }
   }
 
   /** Paths of the ticked rows. The checkboxes themselves are the only record of the selection. */
@@ -176,7 +196,6 @@ export class FileBrowser {
       case 'up':      return this.#router.go({ path: parentPath(folder), q: '', page: 1 });
       case 'refresh': return this.#onRoute(this.#state);
       case 'upload':  return this.#el.fileInput.click();
-      case 'size':    return this.#showFolderSize(button, path);
 
       case 'mkdir': {
         const name = prompt('New folder name:')?.trim();
@@ -205,25 +224,6 @@ export class FileBrowser {
           this.#mutate('Delete', () => api.remove(paths));
         }
       }
-    }
-  }
-
-  /** Replace a row's "size?" button with the folder's total size. */
-  async #showFolderSize(button, path) {
-    const { signal } = this.#request; // leaving this view also cancels the scan
-    button.disabled = true;
-    button.textContent = '…';
-    try {
-      const stats = await api.folderStats(path, signal);
-      const result = document.createElement('span');
-      result.textContent = formatBytes(stats.totalSize);
-      result.title = `${plural(stats.fileCount, 'file')}, ${plural(stats.folderCount, 'folder')} (${stats.elapsedMs} ms${stats.cached ? ', cached' : ''})`;
-      button.replaceWith(result);
-    } catch (err) {
-      if (signal.aborted) return;
-      button.disabled = false;
-      button.textContent = 'size?';
-      this.#showStatus(err.message, true);
     }
   }
 
@@ -258,6 +258,7 @@ export class FileBrowser {
 
   /** Run a change on the server, report the outcome, then reload the current view. */
   async #mutate(label, operation) {
+    this.#request.abort(); // stop scanning folders that are about to change; the view is reloaded below
     this.#showStatus(`${label}…`);
     try {
       const { failed = [] } = await operation(); // batch actions list the items that failed

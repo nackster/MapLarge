@@ -62,7 +62,7 @@ login, so do not expose it to a network you do not trust.
 | Deep-linkable URLs | `TestProject/wwwroot/js/router.js`, e.g. `/#/docs/2024?q=budget&sort=size&desc=1` |
 | SPA in vanilla JS | `TestProject/wwwroot/js/*.js`; the server never renders HTML |
 | Upload / download | `POST api/upload` (streamed multipart, drag & drop, progress), `GET api/download` (range requests) |
-| File & folder counts and sizes for the view | Summary line above the table; per-folder recursive size on demand |
+| File & folder counts and sizes for the view | Summary line above the table; the total size of each folder in its row |
 | Configurable home directory | `FileBrowser:HomeDirectory` |
 | Bonus: component in a dialog with trigger | `<dialog>` opened by the button; opens automatically from a deep link |
 | Bonus: delete, move, copy | `POST api/delete`, `api/move`, `api/copy` (+ rename, new folder) |

@@ -72,10 +72,7 @@ function row(entry, state, isSearch) {
     ? `<a href="${h(toHash({ path: entry.path, sort: state.sort, desc: state.desc }))}">📁 ${h(entry.name)}</a>`
     : `<a href="${h(downloadUrl(entry.path))}" download>📄 ${h(entry.name)}</a>`;
 
-  // Folder sizes need a recursive scan, so they are computed on demand only.
-  const size = entry.isDirectory
-    ? `<button type="button" data-action="size" data-path="${path}" title="Calculate total size of this folder">size?</button>`
-    : formatBytes(entry.size);
+  const size = entry.isDirectory ? `<span data-size-of="${path}">…</span>` : formatBytes(entry.size); // app.js fills in "…"
 
   const location = isSearch ? `<td>${parentLink(entry.path, state)}</td>` : '';
 

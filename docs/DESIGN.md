@@ -28,7 +28,7 @@ would add code without adding anything else.
 | Sorting | Natural order (`file2` before `file10`) compared character by character, with no allocations. |
 | Searching big trees | Names are compared before any string is created. Stops at a result limit or a time limit, and as soon as the browser cancels. |
 | Many heavy requests | A concurrency limiter covers only the whole-tree scans (search, folder size), so browsing stays fast. |
-| Folder sizes | Computed on request and cached for 30 seconds. Any change made through the app expires all of them at once. |
+| Folder sizes | Filled in after the list is shown, one folder at a time, and stopped when the user moves on. Cached for 30 seconds. Any change made through the app expires all of them at once. |
 | Uploads and downloads | Streamed. Memory use does not depend on file size. |
 
 ## Security
