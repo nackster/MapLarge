@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Threading.RateLimiting;
 using TestProject.Configuration;
@@ -68,6 +69,13 @@ namespace TestProject {
             app.UseRouting();
             app.UseRateLimiter();
             app.MapControllers();
+
+            // Set only in launchSettings.json, for development. If Visual Studio opens the browser instead, it also
+            // watches it, and stops the app when some browsers (Brave, Vivaldi) close their file picker.
+            if (app.Configuration.GetValue<bool>("OpenBrowser")) {
+                app.Lifetime.ApplicationStarted.Register(() =>
+                    Process.Start(new ProcessStartInfo(app.Urls.First()) { UseShellExecute = true }));
+            }
 
             app.Run();
         }

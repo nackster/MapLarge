@@ -17,13 +17,9 @@ Requires the [.NET SDK](https://dotnet.microsoft.com/download), version 8 or new
 dotnet run --project TestProject
 ```
 
-Open <https://localhost:7146> and click **Open file browser**. If the browser warns about the certificate, run
+The page opens by itself (<https://localhost:7146>). Click **Open file browser**. If the browser warns about the certificate, run
 `dotnet dev-certs https --trust` once. Or open `TestProject/TestProject.sln` in Visual Studio 2022+, Rider or VS Code
 and press F5.
-
-Using Brave or another less common Chromium browser? Start with **Ctrl+F5** instead. With F5, Visual Studio can mistake
-the closing upload window for the browser closing, and then it stops the app
-([known issue](https://github.com/dotnet/aspnetcore/issues/28547)). Edge works normally.
 
 Run the tests:
 
