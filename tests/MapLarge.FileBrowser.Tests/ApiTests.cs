@@ -126,6 +126,44 @@ public sealed class ApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Downloading_a_locked_file_is_a_clean_error()
+    {
+        if (!OperatingSystem.IsWindows()) return; // other systems do not lock open files
+
+        using var locked = new FileStream(_temp.PathOf("hello.txt"), FileMode.Open, FileAccess.Read, FileShare.None);
+        var response = await _client.GetAsync("api/download?path=hello.txt");
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.DoesNotContain(Path.GetFileName(_temp.Root), await response.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData("http://localhost", HttpStatusCode.OK)]
+    [InlineData("http://evil.example", HttpStatusCode.Forbidden)]
+    [InlineData("http://localhost:9999", HttpStatusCode.Forbidden)]
+    [InlineData("null", HttpStatusCode.Forbidden)]
+    public async Task Other_websites_cannot_upload(string origin, HttpStatusCode expected)
+    {
+        using var form = new MultipartFormDataContent { { new StringContent("x"), "files", "new.txt" } };
+        using var request = new HttpRequestMessage(HttpMethod.Post, "api/upload") { Content = form };
+        request.Headers.Add("Origin", origin);
+
+        var response = await _client.SendAsync(request);
+
+        Assert.Equal(expected, response.StatusCode);
+        Assert.Equal(expected == HttpStatusCode.OK, File.Exists(_temp.PathOf("new.txt")));
+    }
+
+    [Fact]
+    public async Task Unknown_host_names_are_refused()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "api/browse");
+        request.Headers.Host = "evil.example";
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await _client.SendAsync(request)).StatusCode);
+    }
+
+    [Fact]
     public async Task Create_rename_copy_move_and_delete_through_the_api()
     {
         await Post("api/folder", new { path = "", name = "archive" });

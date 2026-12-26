@@ -55,11 +55,11 @@ export class FileBrowser {
 
     // Search as you type. The first keystroke pushes a history entry (Back returns to the folder);
     // later ones replace it.
-    const runSearch = debounce(q => {
+    search.addEventListener('input', debounce(() => {
+      const q = search.value.trim();
       if (!dialog.open || q === this.#state.q) return; // closed while waiting, or nothing changed
       this.#router.go({ q, page: 1 }, { replace: Boolean(this.#state.q) });
-    }, SEARCH_DELAY_MS);
-    search.addEventListener('input', () => runSearch(search.value.trim()));
+    }, SEARCH_DELAY_MS));
 
     fileInput.addEventListener('change', () => {
       this.#upload([...fileInput.files]);
@@ -85,11 +85,14 @@ export class FileBrowser {
 
   #onRoute(state) {
     const { dialog, search } = this.#el;
-    if (!state) return dialog.close(); // does nothing if already closed
+    if (!state) {
+      this.#request?.abort();
+      return dialog.close(); // does nothing if already closed
+    }
     if (!dialog.open) dialog.showModal();
 
-    // Keep the search box in step with the URL, but never overwrite what the user is typing.
-    if (document.activeElement !== search) search.value = state.q;
+    // Keep the search box in step with the URL (but let the user type a trailing space).
+    if (search.value.trim() !== state.q) search.value = state.q;
 
     this.#showStatus(''); // messages belong to the view they were shown in
     this.#state = state;
@@ -119,13 +122,13 @@ export class FileBrowser {
     } catch (err) {
       if (signal.aborted) return; // replaced by a newer request: not an error
       this.#showStatus(err.message, true);
-      if (err.status === 404) this.#render(null);
+      this.#render(null); // never leave the previous folder's rows under the new URL
     } finally {
       if (!signal.aborted) this.#el.dialog.removeAttribute('aria-busy');
     }
   }
 
-  /** Draw the current view. No data = the folder is missing: only the breadcrumbs stay. */
+  /** Draw the current view. No data = loading failed: only the breadcrumbs stay. */
   #render(data) {
     const { crumbs, summary, table, pager } = this.#el;
     const state = this.#state;
@@ -165,7 +168,7 @@ export class FileBrowser {
 
     switch (action) {
       case 'up':      return this.#router.go({ path: parentPath(folder), q: '', page: 1 });
-      case 'refresh': return this.#load();
+      case 'refresh': return this.#onRoute(this.#state);
       case 'upload':  return this.#el.fileInput.click();
       case 'size':    return this.#showFolderSize(button, path);
 
@@ -201,34 +204,50 @@ export class FileBrowser {
 
   /** Replace a row's "size?" button with the folder's total size. */
   async #showFolderSize(button, path) {
+    const { signal } = this.#request; // leaving this view also cancels the scan
     button.disabled = true;
     button.textContent = '…';
     try {
-      const stats = await api.folderStats(path);
+      const stats = await api.folderStats(path, signal);
       const result = document.createElement('span');
       result.textContent = formatBytes(stats.totalSize);
       result.title = `${plural(stats.fileCount, 'file')}, ${plural(stats.folderCount, 'folder')} (${stats.elapsedMs} ms${stats.cached ? ', cached' : ''})`;
       button.replaceWith(result);
     } catch (err) {
+      if (signal.aborted) return;
       button.disabled = false;
       button.textContent = 'size?';
       this.#showStatus(err.message, true);
     }
   }
 
+  /** Send the files one by one, then ask once about the ones that already exist. */
   #upload(files) {
     if (files.length === 0) return;
     const { path } = this.#state;
-    const count = plural(files.length, 'file');
     const size = formatBytes(files.reduce((sum, file) => sum + file.size, 0));
-    const onProgress = fraction => this.#showStatus(`Uploading ${count}… ${Math.round(fraction * 100)}%`);
-    const send = overwrite => api.upload(path, files, { overwrite, onProgress });
 
-    this.#mutate(`Upload of ${count} (${size})`, () => send(false).catch(err => {
-      // 409 = a file with that name exists. Ask, then send the whole batch again with overwrite on.
-      if (err.status === 409 && confirm(`${err.message}\nOverwrite existing files?`)) return send(true);
-      throw err;
-    }));
+    const sendAll = async (batch, overwrite) => {
+      const failed = [];
+      for (const file of batch) {
+        const onProgress = fraction => this.#showStatus(`Uploading ${file.name}… ${Math.round(fraction * 100)}%`);
+        try {
+          await api.upload(path, file, { overwrite, onProgress });
+        } catch (err) {
+          failed.push({ file, path: file.name, error: err.message, exists: err.status === 409 });
+        }
+      }
+      return failed;
+    };
+
+    this.#mutate(`Upload of ${plural(files.length, 'file')} (${size})`, async () => {
+      const failed = await sendAll(files, false);
+      const existing = failed.filter(f => f.exists);
+      if (existing.length === 0 || !confirm(`Overwrite ${existing.map(f => `"${f.path}"`).join(', ')}?`)) return { failed };
+
+      const stillFailed = await sendAll(existing.map(f => f.file), true);
+      return { failed: [...failed.filter(f => !f.exists), ...stillFailed] };
+    });
   }
 
   /** Run a change on the server, report the outcome, then reload the current view. */

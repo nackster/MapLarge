@@ -74,12 +74,9 @@ export class Router {
   go(changes, { replace = false } = {}) {
     const next = toHash({ ...(this.current ?? DEFAULT_STATE), ...changes });
     if (next === location.hash) return;
-    if (replace) {
-      history.replaceState(null, '', next); // does not fire hashchange...
-      this.#emit();                          // ...so notify listeners ourselves
-    } else {
-      location.hash = next;                  // fires hashchange -> #emit
-    }
+    if (replace) history.replaceState(null, '', next);
+    else history.pushState(null, '', next);
+    this.#emit(); // neither call fires hashchange, so notify listeners ourselves
   }
 
   /** Remove the route (dialog closed) while keeping a history entry, so Back reopens it. */

@@ -13,11 +13,7 @@ var builder = WebApplication.CreateBuilder(args);
 // "FileBrowser" section of appsettings.json. Every value can be overridden without code changes:
 //   environment variable:  FileBrowser__HomeDirectory=C:\Shared
 //   command line:          dotnet run -- --FileBrowser:HomeDirectory=C:\Shared
-var fileBrowserSection = builder.Configuration.GetSection(FileBrowserOptions.SectionName);
-builder.Services.Configure<FileBrowserOptions>(fileBrowserSection);
-
-var maxUploadBytes = fileBrowserSection.Get<FileBrowserOptions>()?.MaxUploadBytes ?? new FileBrowserOptions().MaxUploadBytes;
-builder.WebHost.ConfigureKestrel(kestrel => kestrel.Limits.MaxRequestBodySize = maxUploadBytes);
+builder.Services.Configure<FileBrowserOptions>(builder.Configuration.GetSection(FileBrowserOptions.SectionName));
 
 // ---- Services ------------------------------------------------------------------------------
 // Both services are stateless (apart from a cache), so one shared instance serves every request.
@@ -61,13 +57,7 @@ var app = builder.Build();
 
 app.Logger.LogInformation("Serving files from {HomeDirectory}", app.Services.GetRequiredService<PathResolver>().Root);
 
-// "no-cache" = the browser may keep a copy but must ask if it is still current (304 if so). Without it,
-// browsers guess, and can keep running old JavaScript after an update.
-app.Use((context, next) =>
-{
-    context.Response.Headers.CacheControl = "no-cache";
-    return next(context);
-});
+app.UseMiddleware<SecurityMiddleware>();
 
 // Don't compress file downloads: they are often already compressed (zip, jpg, mp4) and compression
 // would also break HTTP range requests (resumable downloads / video seeking).

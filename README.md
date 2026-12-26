@@ -5,7 +5,7 @@ plus a single page app (vanilla JavaScript, no UI framework) to use it.
 
 * **Back end:** ASP.NET Core (.NET 10), one controller, two services. No database, no templates.
 * **Front end:** static `index.html` + ES modules. All HTML is rendered in the browser.
-* **Docs:** [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) explains every file, design choice and trade-off.
+* **Docs:** [docs/DESIGN.md](docs/DESIGN.md) covers the design, performance, security and trade-offs.
 
 ## Run it
 
@@ -46,7 +46,10 @@ Other settings (`appsettings.json`, section `FileBrowser`):
 | `MaxSearchResults` | 1000 | Search stops scanning after this many matches. |
 | `SearchTimeoutSeconds` | 15 | Search returns partial results after this long. |
 | `StatsCacheSeconds` | 30 | How long a computed folder size is reused. |
-| `MaxUploadBytes` | 1 GB | Largest upload request. |
+| `MaxUploadBytes` | 1 GB | Largest upload. |
+
+The app only answers to `localhost`. To use it under another host name, add the name to `AllowedHosts`. There is no
+login, so do not expose it to a network you do not trust.
 
 ## Features vs. requirements
 
@@ -60,7 +63,7 @@ Other settings (`appsettings.json`, section `FileBrowser`):
 | Configurable home directory | `FileBrowser:HomeDirectory` |
 | Bonus: component in a dialog with trigger | `<dialog>` opened by the button; opens automatically from a deep link |
 | Bonus: delete, move, copy | `POST api/delete`, `api/move`, `api/copy` (+ rename, new folder) |
-| Bonus: performance | See [docs/WALKTHROUGH.md#performance](docs/WALKTHROUGH.md#performance) |
+| Bonus: performance | See [docs/DESIGN.md](docs/DESIGN.md#performance) |
 
 ## API
 
@@ -77,4 +80,4 @@ Other settings (`appsettings.json`, section `FileBrowser`):
 | `POST api/delete` | `{ paths: [...] }` | `OperationResult` |
 
 All paths are relative to the home directory and use `/`. Errors are RFC 7807 `application/problem+json`
-with a 400, 403, 404, 409 or 429 status.
+(400, 403, 404, 409, 413). When too many scans are waiting, the server answers with an empty 429.

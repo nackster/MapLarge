@@ -49,7 +49,7 @@ export const browse = ({ path, sort, desc, skip, take }, signal) =>
 export const search = ({ path, q, sort, desc }, signal) =>
   request(`api/search?${query({ path, q, sort, desc })}`, { signal });
 
-export const folderStats = path => request(`api/stats?${query({ path })}`);
+export const folderStats = (path, signal) => request(`api/stats?${query({ path })}`, { signal });
 
 /** Plain link target: the browser downloads the file itself, streaming straight to disk. */
 export const downloadUrl = path => `api/download?${query({ path })}`;
@@ -63,13 +63,13 @@ export const copy = (sources, destination) => request('api/copy', { method: 'POS
 export const remove = paths => request('api/delete', { method: 'POST', body: { paths } });
 
 /**
- * Upload files as multipart/form-data. Uses XMLHttpRequest instead of fetch because only XHR reports
+ * Upload one file as multipart/form-data. Uses XMLHttpRequest instead of fetch because only XHR reports
  * upload progress. onProgress receives a fraction 0..1.
  */
-export function upload(path, files, { overwrite = false, onProgress } = {}) {
+export function upload(path, file, { overwrite = false, onProgress } = {}) {
   return new Promise((resolve, reject) => {
     const form = new FormData();
-    for (const file of files) form.append('files', file, file.name);
+    form.append('files', file, file.name);
 
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `api/upload?${query({ path, overwrite })}`);

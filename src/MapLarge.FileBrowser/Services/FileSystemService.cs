@@ -25,10 +25,13 @@ namespace MapLarge.FileBrowser.Services;
 public sealed class FileSystemService
 {
     private const int CopyBufferSize = 81_920; // below the 85 KB large-object-heap threshold
+    private const string UploadSuffix = ".fb-uploading"; // unfinished uploads, never listed
 
-    // Both skip hidden, system and inaccessible items (the .NET defaults). Links are skipped by IsLink.
-    private static readonly EnumerationOptions OneFolder = new();
+    // Hidden and system items are skipped by default; IsVisible skips links and unfinished uploads.
+    // Opening one unreadable folder is an error (403); a whole-tree scan just skips the ones it meets.
+    private static readonly EnumerationOptions OneFolder = new() { IgnoreInaccessible = false };
     private static readonly EnumerationOptions WholeTree = new() { RecurseSubdirectories = true };
+    private static readonly EnumerationOptions WholeTreeWithHidden = new() { RecurseSubdirectories = true, AttributesToSkip = 0 };
 
     private readonly PathResolver _paths;
     private readonly FileBrowserOptions _options;
@@ -49,8 +52,8 @@ public sealed class FileSystemService
     // =========================================================================================
 
     /// <summary>
-    /// Lists one folder, sorted, and returns the requested page. File/folder counts and total size are
-    /// computed over the whole folder in the same single pass over the directory.
+    /// Lists one folder, sorted, and returns the requested page. The folder is read from disk once;
+    /// counts and total size cover all of it, not just the page.
     /// </summary>
     public DirectoryListing Browse(string? path, SortField sort, bool descending, int skip, int take)
     {
@@ -63,18 +66,11 @@ public sealed class FileSystemService
             return CreateEntry(ref e, name, prefix + name);
         }, OneFolder)
         {
-            ShouldIncludePredicate = (ref FileSystemEntry e) => !IsLink(ref e),
+            ShouldIncludePredicate = (ref FileSystemEntry e) => IsVisible(ref e),
         };
 
-        var all = new List<FileEntry>();
-        int fileCount = 0, folderCount = 0;
-        long totalSize = 0;
-        foreach (var entry in entries)
-        {
-            all.Add(entry);
-            if (entry.IsDirectory) folderCount++;
-            else { fileCount++; totalSize += entry.Size; }
-        }
+        var all = entries.ToList();
+        var (fileCount, folderCount, totalSize) = CountTotals(all);
 
         // O(n log n). Sorting has to see every entry anyway, because any entry could belong on page 1.
         all.Sort(new FileEntryComparer(sort, descending));
@@ -119,7 +115,7 @@ public sealed class FileSystemService
                 var isMatch = useWildcards
                     ? FileSystemName.MatchesSimpleExpression(term, e.FileName, ignoreCase: true)
                     : e.FileName.Contains(term.AsSpan(), StringComparison.OrdinalIgnoreCase);
-                return isMatch && !IsLink(ref e);
+                return isMatch && IsVisible(ref e);
             },
         };
 
@@ -129,8 +125,8 @@ public sealed class FileSystemService
         {
             foreach (var entry in matches)
             {
+                if (results.Count == limit) { truncated = true; break; } // early exit: stop touching the disk
                 results.Add(entry);
-                if (results.Count >= limit) { truncated = true; break; } // early exit: stop touching the disk
             }
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -140,22 +136,14 @@ public sealed class FileSystemService
         }
 
         results.Sort(new FileEntryComparer(sort, descending));
-
-        int fileCount = 0, folderCount = 0;
-        long totalSize = 0;
-        foreach (var entry in results)
-        {
-            if (entry.IsDirectory) folderCount++;
-            else { fileCount++; totalSize += entry.Size; }
-        }
-
+        var (fileCount, folderCount, totalSize) = CountTotals(results);
         return new SearchResult(relativePath, term, results, fileCount, folderCount, totalSize, truncated, timedOut, stopwatch.ElapsedMilliseconds);
     }
 
     /// <summary>
     /// Counts every file and folder below <paramref name="path"/> and adds up the file sizes.
-    /// Results are cached for <see cref="FileBrowserOptions.StatsCacheSeconds"/>, so many users opening the
-    /// same big folder cause one disk scan instead of many.
+    /// Results are cached for <see cref="FileBrowserOptions.StatsCacheSeconds"/>, so asking again soon after
+    /// does not scan the disk again.
     /// </summary>
     public FolderStats GetFolderStats(string? path, CancellationToken cancellationToken)
     {
@@ -175,7 +163,7 @@ public sealed class FileSystemService
             ShouldIncludePredicate = (ref FileSystemEntry e) =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                return !IsLink(ref e);
+                return IsVisible(ref e);
             },
         };
 
@@ -194,15 +182,18 @@ public sealed class FileSystemService
         return stats;
     }
 
-    /// <summary>Absolute path of an existing file, for streaming it to the client.</summary>
-    public string ResolveFile(string? path)
+    /// <summary>Opens an existing file for streaming to the client. The caller closes it.</summary>
+    public FileStream OpenFile(string? path)
     {
         var fullPath = _paths.ToFullPath(path);
         if (!File.Exists(fullPath))
             throw Directory.Exists(fullPath)
                 ? ApiException.BadRequest($"'{path}' is a folder; only files can be downloaded.")
                 : ApiException.NotFound($"File '{path}' was not found.");
-        return fullPath;
+
+        // Sharing Delete lets others rename or replace the file while a slow download is running.
+        return new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
+            bufferSize: 1, FileOptions.Asynchronous | FileOptions.SequentialScan);
     }
 
     // =========================================================================================
@@ -223,7 +214,7 @@ public sealed class FileSystemService
         if (!overwrite && File.Exists(target))
             throw ApiException.Conflict($"'{Path.GetFileName(target)}' already exists.");
 
-        var tempFile = Path.Combine(directory, $".{Guid.NewGuid():N}.uploading");
+        var tempFile = Path.Combine(directory, $".{Guid.NewGuid():N}{UploadSuffix}");
         try
         {
             await using (var output = new FileStream(tempFile, FileMode.CreateNew, FileAccess.Write, FileShare.None,
@@ -235,7 +226,7 @@ public sealed class FileSystemService
         }
         catch
         {
-            TryDeleteFile(tempFile);
+            TryDelete(() => File.Delete(tempFile));
             throw;
         }
 
@@ -284,7 +275,7 @@ public sealed class FileSystemService
         return RunBatch(paths, path =>
         {
             var fullPath = ResolveExisting(path, out var isDirectory);
-            if (isDirectory) Directory.Delete(fullPath, recursive: true);
+            if (isDirectory) DeleteDirectory(fullPath);
             else File.Delete(fullPath);
             return _paths.ToRelativePath(fullPath);
         }, cancellationToken);
@@ -307,8 +298,16 @@ public sealed class FileSystemService
 
         if (isDirectory)
         {
-            if (copy) CopyDirectory(sourcePath, target, cancellationToken);
-            else Directory.Move(sourcePath, target);
+            if (!copy) Directory.Move(sourcePath, target);
+            else
+            {
+                try { CopyDirectory(sourcePath, target, cancellationToken); }
+                catch
+                {
+                    TryDelete(() => DeleteDirectory(target)); // no half copies: target did not exist before
+                    throw;
+                }
+            }
         }
         else
         {
@@ -345,8 +344,27 @@ public sealed class FileSystemService
     }
 
     /// <summary>
+    /// Deletes a folder and everything in it. Windows refuses to delete a junction as part of a recursive
+    /// delete, so those go first. Only the link is removed, never what it points to.
+    /// </summary>
+    private static void DeleteDirectory(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            var junctions = new FileSystemEnumerable<string>(path, (ref FileSystemEntry e) => e.ToFullPath(), WholeTreeWithHidden)
+            {
+                ShouldRecursePredicate = (ref FileSystemEntry e) => !IsLink(ref e),
+                ShouldIncludePredicate = (ref FileSystemEntry e) => e.IsDirectory && IsLink(ref e),
+            };
+            foreach (var junction in junctions.ToList()) Directory.Delete(junction);
+        }
+        Directory.Delete(path, recursive: true);
+    }
+
+    /// <summary>
     /// Runs <paramref name="operation"/> for each path, collecting per-item successes and failures so one
-    /// locked file does not abort the rest of a 500-item delete.
+    /// locked file does not abort the rest of a 500-item delete. Items inside a folder that is also in the
+    /// list are left out: they go with their folder (easy to select both in search results).
     /// </summary>
     private OperationResult RunBatch(IReadOnlyList<string> paths, Func<string, string> operation, CancellationToken cancellationToken)
     {
@@ -354,8 +372,10 @@ public sealed class FileSystemService
         var failed = new List<OperationError>();
         try
         {
-            foreach (var path in paths.Distinct(StringComparer.Ordinal))
+            var selected = paths.OfType<string>().ToHashSet(StringComparer.Ordinal); // also drops duplicates and nulls
+            foreach (var path in selected)
             {
+                if (IsInsideAny(path, selected)) continue;
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
@@ -372,6 +392,16 @@ public sealed class FileSystemService
             InvalidateCaches(); // even if everything "failed": half of a folder may be gone already
         }
         return new OperationResult(succeeded, failed);
+    }
+
+    /// <summary>True if a parent folder of the client path ("a/b/c.txt" has "a/b" and "a") is in the set.</summary>
+    private static bool IsInsideAny(string path, HashSet<string> folders)
+    {
+        for (var slash = path.LastIndexOf('/'); slash > 0; slash = path.LastIndexOf('/', slash - 1))
+        {
+            if (folders.Contains(path[..slash])) return true;
+        }
+        return false;
     }
 
     /// <summary>Resolves a path that must be an existing folder; returns its absolute and relative forms.</summary>
@@ -403,6 +433,21 @@ public sealed class FileSystemService
     private static bool IsLink(ref FileSystemEntry entry) =>
         (entry.Attributes & FileAttributes.ReparsePoint) != 0 && PathResolver.IsLink(entry.ToFullPath());
 
+    private static bool IsVisible(ref FileSystemEntry entry) =>
+        !IsLink(ref entry) && !entry.FileName.EndsWith(UploadSuffix, StringComparison.Ordinal);
+
+    private static (int Files, int Folders, long Bytes) CountTotals(List<FileEntry> entries)
+    {
+        int files = 0, folders = 0;
+        long bytes = 0;
+        foreach (var entry in entries)
+        {
+            if (entry.IsDirectory) folders++;
+            else { files++; bytes += entry.Size; }
+        }
+        return (files, folders, bytes);
+    }
+
     private static FileEntry CreateEntry(ref FileSystemEntry entry, string name, string relativePath) =>
         new(name, relativePath, entry.IsDirectory, entry.IsDirectory ? 0 : entry.Length, entry.LastWriteTimeUtc.UtcDateTime);
 
@@ -416,10 +461,10 @@ public sealed class FileSystemService
     /// </summary>
     private void InvalidateCaches() => Interlocked.Exchange(ref _cacheGeneration, new CancellationTokenSource()).Cancel();
 
-    private static void TryDeleteFile(string path)
+    /// <summary>Best-effort cleanup: the original error matters more than a failed cleanup.</summary>
+    private static void TryDelete(Action delete)
     {
-        try { File.Delete(path); }
-        catch (IOException) { /* best effort cleanup */ }
-        catch (UnauthorizedAccessException) { /* best effort cleanup */ }
+        try { delete(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 }

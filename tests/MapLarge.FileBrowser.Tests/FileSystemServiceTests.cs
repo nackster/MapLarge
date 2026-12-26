@@ -131,6 +131,15 @@ public sealed class FileSystemServiceTests : IDisposable
     }
 
     [Fact]
+    public void Search_with_exactly_the_limit_is_not_truncated()
+    {
+        var result = CreateService(o => o.MaxSearchResults = 4).Search(null, "report", SortField.Name, false, CancellationToken.None);
+
+        Assert.Equal(4, result.Entries.Count);
+        Assert.False(result.Truncated);
+    }
+
+    [Fact]
     public void Search_stops_when_the_client_cancels()
     {
         using var cancelled = new CancellationTokenSource();
@@ -180,7 +189,7 @@ public sealed class FileSystemServiceTests : IDisposable
         Assert.Equal("second", File.ReadAllText(_temp.PathOf("docs/new.txt")));
 
         // No temporary ".uploading" files are left behind.
-        Assert.DoesNotContain(Directory.EnumerateFiles(_temp.PathOf("docs")), f => f.EndsWith(".uploading"));
+        Assert.DoesNotContain(Directory.EnumerateFiles(_temp.PathOf("docs")), f => f.EndsWith("uploading"));
     }
 
     [Fact]
@@ -263,6 +272,34 @@ public sealed class FileSystemServiceTests : IDisposable
         Assert.False(service.GetFolderStats(null, CancellationToken.None).Cached);
     }
 
+    [Fact]
+    public void Selecting_a_folder_and_its_contents_handles_the_folder_once()
+    {
+        var service = CreateService();
+        _temp.Folder("backup");
+        var selection = new[] { "docs", "docs/nested", "docs/nested/deep-report.txt" };
+
+        var copy = service.Transfer(selection, "backup", copy: true, CancellationToken.None);
+        Assert.Equal(new[] { "backup/docs" }, copy.Succeeded);
+        Assert.Empty(copy.Failed);
+
+        var delete = service.Delete(selection, CancellationToken.None);
+        Assert.Equal(new[] { "docs" }, delete.Succeeded);
+        Assert.Empty(delete.Failed);
+    }
+
+    [Fact]
+    public void A_copy_that_fails_leaves_nothing_behind()
+    {
+        if (!OperatingSystem.IsWindows()) return; // other systems do not lock open files
+
+        _temp.Folder("backup");
+        using var locked = new FileStream(_temp.PathOf("docs/report2.pdf"), FileMode.Open, FileAccess.Read, FileShare.None);
+
+        Assert.Single(CreateService().Transfer(new[] { "docs" }, "backup", copy: true, CancellationToken.None).Failed);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(_temp.PathOf("backup")));
+    }
+
     // ---- Links ------------------------------------------------------------------------------------
 
     [Fact]
@@ -280,11 +317,16 @@ public sealed class FileSystemServiceTests : IDisposable
         Assert.Empty(service.Search(null, "secret", SortField.Name, false, CancellationToken.None).Entries);
         Assert.Equal(21, service.GetFolderStats(null, CancellationToken.None).TotalSize);
         Assert.Throws<ApiException>(() => service.Browse("docs/link", SortField.Name, false, 0, 100));
-        Assert.Throws<ApiException>(() => service.ResolveFile("docs/link/secret.txt"));
+        Assert.Throws<ApiException>(() => service.OpenFile("docs/link/secret.txt"));
 
         Assert.Empty(service.Transfer(new[] { "docs" }, "backup", copy: true, CancellationToken.None).Failed);
         Assert.False(Path.Exists(_temp.PathOf("backup/docs/link")));
         Assert.True(File.Exists(_temp.PathOf("backup/docs/nested/deep-report.txt")));
+
+        // Deleting the folder removes the link, never what it points to.
+        Assert.Empty(service.Delete(new[] { "docs" }, CancellationToken.None).Failed);
+        Assert.False(Path.Exists(_temp.PathOf("docs")));
+        Assert.True(File.Exists(outside.PathOf("secret.txt")));
     }
 
     private static MemoryStream Content(string text) => new(Encoding.UTF8.GetBytes(text));

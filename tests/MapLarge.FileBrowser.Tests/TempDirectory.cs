@@ -5,8 +5,6 @@ public sealed class TempDirectory : IDisposable
 {
     public string Root { get; } = Path.Combine(Path.GetTempPath(), "filebrowser-tests-" + Guid.NewGuid().ToString("N"));
 
-    private readonly List<string> _junctions = [];
-
     public TempDirectory() => Directory.CreateDirectory(Root);
 
     /// <summary>Creates a file (and its folders) with the given text. Path uses '/'.</summary>
@@ -27,7 +25,6 @@ public sealed class TempDirectory : IDisposable
         if (OperatingSystem.IsWindows())
         {
             System.Diagnostics.Process.Start("cmd", ["/c", "mklink", "/J", PathOf(relativePath), targetFolder]).WaitForExit();
-            _junctions.Add(PathOf(relativePath));
         }
         else
         {
@@ -39,8 +36,6 @@ public sealed class TempDirectory : IDisposable
 
     public void Dispose()
     {
-        // Windows refuses to remove junctions as part of a recursive delete. This removes only the link itself.
-        foreach (var junction in _junctions) Directory.Delete(junction);
         try { Directory.Delete(Root, recursive: true); }
         catch (IOException) { /* a test may still hold a handle; temp folder is cleaned eventually */ }
     }

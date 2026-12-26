@@ -1,10 +1,13 @@
+using MapLarge.FileBrowser.Configuration;
 using MapLarge.FileBrowser.Infrastructure;
 using MapLarge.FileBrowser.Models;
 using MapLarge.FileBrowser.Services;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
 
 namespace MapLarge.FileBrowser.Controllers;
@@ -22,7 +25,7 @@ namespace MapLarge.FileBrowser.Controllers;
 /// </summary>
 [ApiController]
 [Route("api")]
-public sealed class FilesController(FileSystemService files) : ControllerBase
+public sealed class FilesController(FileSystemService files, IOptions<FileBrowserOptions> options) : ControllerBase
 {
     private static readonly FileExtensionContentTypeProvider ContentTypes = new();
 
@@ -51,10 +54,17 @@ public sealed class FilesController(FileSystemService files) : ControllerBase
     [HttpGet("download")]
     public IActionResult Download(string path)
     {
-        var fullPath = files.ResolveFile(path);
-        if (!ContentTypes.TryGetContentType(fullPath, out var contentType))
+        // Opened here rather than with PhysicalFile(), so a locked file is reported like any other error.
+        var file = files.OpenFile(path); // MVC closes it after sending
+        if (!ContentTypes.TryGetContentType(file.Name, out var contentType))
             contentType = "application/octet-stream";
-        return PhysicalFile(fullPath, contentType, Path.GetFileName(fullPath), enableRangeProcessing: true);
+
+        return new FileStreamResult(file, contentType)
+        {
+            FileDownloadName = Path.GetFileName(file.Name),
+            LastModified = System.IO.File.GetLastWriteTimeUtc(file.Name),
+            EnableRangeProcessing = true,
+        };
     }
 
     /// <summary>
@@ -71,6 +81,10 @@ public sealed class FilesController(FileSystemService files) : ControllerBase
 
         var boundary = HeaderUtilities.RemoveQuotes(mediaType.Boundary).Value;
         if (string.IsNullOrEmpty(boundary)) throw ApiException.BadRequest("Missing multipart boundary.");
+
+        // Only uploads may be large. Every other request keeps the server's 30 MB default.
+        if (HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
+            limit.MaxRequestBodySize = options.Value.MaxUploadBytes;
 
         var reader = new MultipartReader(boundary, Request.Body);
         var saved = new List<FileEntry>();
