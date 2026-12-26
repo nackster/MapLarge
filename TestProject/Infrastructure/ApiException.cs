@@ -1,12 +1,11 @@
-namespace MapLarge.FileBrowser.Infrastructure;
+namespace TestProject.Infrastructure;
 
 /// <summary>
 /// An expected, user-facing failure (bad input, missing file, name clash) that carries its HTTP status.
 /// Services throw it; <see cref="ApiExceptionFilter"/> turns it into a ProblemDetails JSON response,
 /// so services stay free of HTTP types and controllers stay free of try/catch.
 /// </summary>
-public sealed class ApiException(int statusCode, string message) : Exception(message)
-{
+public sealed class ApiException(int statusCode, string message) : Exception(message) {
     public int StatusCode { get; } = statusCode;
 
     public static ApiException BadRequest(string message) => new(StatusCodes.Status400BadRequest, message);
@@ -17,8 +16,7 @@ public sealed class ApiException(int statusCode, string message) : Exception(mes
     /// Translates an expected failure into a user-facing one; null means unexpected (a bug).
     /// System messages are replaced because they can contain full server paths ("Access to C:\Users\... denied").
     /// </summary>
-    public static ApiException? From(Exception exception) => exception switch
-    {
+    public static ApiException? From(Exception exception) => exception switch {
         ApiException api => api,
         BadHttpRequestException request => new(request.StatusCode, request.Message), // e.g. 413; is an IOException, so must come first
         FileNotFoundException or DirectoryNotFoundException => NotFound("The file or folder no longer exists."),

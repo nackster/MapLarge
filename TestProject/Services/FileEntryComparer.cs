@@ -1,16 +1,14 @@
-using MapLarge.FileBrowser.Models;
+using TestProject.Models;
 
-namespace MapLarge.FileBrowser.Services;
+namespace TestProject.Services;
 
 /// <summary>
 /// Sort order for listings: folders first, then the chosen column, then name (natural order),
 /// then full path as a final tie-breaker so the order is always deterministic (important for paging:
 /// an unstable order could show the same entry on two pages).
 /// </summary>
-public sealed class FileEntryComparer(SortField field, bool descending) : IComparer<FileEntry>
-{
-    public int Compare(FileEntry? a, FileEntry? b)
-    {
+public sealed class FileEntryComparer(SortField field, bool descending) : IComparer<FileEntry> {
+    public int Compare(FileEntry? a, FileEntry? b) {
         if (ReferenceEquals(a, b)) return 0;
         if (a is null) return -1;
         if (b is null) return 1;
@@ -18,8 +16,7 @@ public sealed class FileEntryComparer(SortField field, bool descending) : ICompa
         // Folders stay on top regardless of direction.
         if (a.IsDirectory != b.IsDirectory) return a.IsDirectory ? -1 : 1;
 
-        int result = field switch
-        {
+        int result = field switch {
             SortField.Size => a.Size.CompareTo(b.Size),
             SortField.Modified => a.Modified.CompareTo(b.Modified),
             // Span overloads: compare extensions without allocating substrings.

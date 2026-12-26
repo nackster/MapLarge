@@ -1,4 +1,4 @@
-namespace MapLarge.FileBrowser.Services;
+namespace TestProject.Services;
 
 /// <summary>
 /// Case-insensitive "natural" ordering: runs of digits compare by numeric value, so
@@ -7,21 +7,17 @@ namespace MapLarge.FileBrowser.Services;
 /// Works directly on the characters: no substrings, no number parsing (so a 50-digit run cannot
 /// overflow) and no allocations, which matters because sorting n entries calls this ~n·log2(n) times.
 /// </summary>
-public sealed class NaturalStringComparer : IComparer<string>
-{
+public sealed class NaturalStringComparer : IComparer<string> {
     public static readonly NaturalStringComparer Instance = new();
 
-    public int Compare(string? x, string? y)
-    {
+    public int Compare(string? x, string? y) {
         if (ReferenceEquals(x, y)) return 0;
         if (x is null) return -1;
         if (y is null) return 1;
 
         int i = 0, j = 0;
-        while (i < x.Length && j < y.Length)
-        {
-            if (char.IsAsciiDigit(x[i]) && char.IsAsciiDigit(y[j]))
-            {
+        while (i < x.Length && j < y.Length) {
+            if (char.IsAsciiDigit(x[i]) && char.IsAsciiDigit(y[j])) {
                 // Skip leading zeros, then find the end of each digit run.
                 int startX = i, startY = j;
                 while (startX < x.Length && x[startX] == '0') startX++;
@@ -40,11 +36,8 @@ public sealed class NaturalStringComparer : IComparer<string>
 
                 i = endX;
                 j = endY;
-            }
-            else
-            {
-                if (x[i] != y[j])
-                {
+            } else {
+                if (x[i] != y[j]) {
                     int chars = char.ToUpperInvariant(x[i]).CompareTo(char.ToUpperInvariant(y[j]));
                     if (chars != 0) return chars;
                 }

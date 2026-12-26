@@ -42,7 +42,7 @@ would add code without adding anything else.
 | Leaking server details | Errors are translated in `ApiException.From`. The original text goes to the log only. |
 | Oversized requests | Limits on page size, results, search time and upload size. |
 
-**Not included:** login and HTTPS. Anyone who can reach the port can change files, so keep it on localhost or put it
+**Not included:** a login. Anyone who can reach the port can change files, so keep it on localhost or put it
 behind something that authenticates.
 
 ## Details worth knowing

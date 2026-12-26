@@ -4,10 +4,20 @@
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Also run on computers that only have a newer .NET installed. -->
+    <RollForward>Major</RollForward>
   </PropertyGroup>
 
   <ItemGroup>
     <None Include="wwwroot\index.html" />
+  </ItemGroup>
+
+  <!-- The default home directory (./data) holds user files at runtime: never build, publish or hot-reload it. -->
+  <ItemGroup>
+    <Content Remove="data\**" />
+    <None Remove="data\**" />
+    <Compile Remove="data\**" />
+    <Watch Remove="data\**" />
   </ItemGroup>
 
 </Project>

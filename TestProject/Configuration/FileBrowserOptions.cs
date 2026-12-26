@@ -1,10 +1,9 @@
-namespace MapLarge.FileBrowser.Configuration;
+namespace TestProject.Configuration;
 
 /// <summary>
 /// Strongly typed settings bound from the "FileBrowser" configuration section.
 /// </summary>
-public sealed class FileBrowserOptions
-{
+public sealed class FileBrowserOptions {
     public const string SectionName = "FileBrowser";
 
     /// <summary>

@@ -1,4 +1,4 @@
-namespace MapLarge.FileBrowser.Infrastructure;
+namespace TestProject.Infrastructure;
 
 /// <summary>
 /// Runs first on every request. Blocks calls made by other websites and adds the security headers.
@@ -7,10 +7,8 @@ namespace MapLarge.FileBrowser.Infrastructure;
 /// files to it. Browsers add an Origin header to such calls and a page cannot fake it.
 /// (AllowedHosts in appsettings.json covers the related trick of pointing a foreign name at this server.)
 /// </summary>
-public sealed class SecurityMiddleware(RequestDelegate next)
-{
-    public Task InvokeAsync(HttpContext context)
-    {
+public sealed class SecurityMiddleware(RequestDelegate next) {
+    public Task InvokeAsync(HttpContext context) {
         var headers = context.Response.Headers;
         headers.ContentSecurityPolicy = "default-src 'self'; frame-ancestors 'none'"; // only our own scripts; no embedding
         headers.XContentTypeOptions = "nosniff";
@@ -19,16 +17,14 @@ public sealed class SecurityMiddleware(RequestDelegate next)
         // running old JavaScript after an update.
         headers.CacheControl = "no-cache";
 
-        if (IsFromAnotherSite(context.Request))
-        {
+        if (IsFromAnotherSite(context.Request)) {
             context.Response.StatusCode = StatusCodes.Status403Forbidden;
             return Task.CompletedTask;
         }
         return next(context);
     }
 
-    private static bool IsFromAnotherSite(HttpRequest request)
-    {
+    private static bool IsFromAnotherSite(HttpRequest request) {
         var origin = request.Headers.Origin.ToString();
         if (origin.Length == 0) return false; // normal navigation, or not a browser
 

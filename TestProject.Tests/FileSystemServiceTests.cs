@@ -1,12 +1,12 @@
 using System.Text;
-using MapLarge.FileBrowser.Configuration;
-using MapLarge.FileBrowser.Infrastructure;
-using MapLarge.FileBrowser.Models;
-using MapLarge.FileBrowser.Services;
+using TestProject.Configuration;
+using TestProject.Infrastructure;
+using TestProject.Models;
+using TestProject.Services;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 
-namespace MapLarge.FileBrowser.Tests;
+namespace TestProject.Tests;
 
 /// <summary>
 /// Runs the service against a real temporary folder:
@@ -14,12 +14,10 @@ namespace MapLarge.FileBrowser.Tests;
 ///   docs/report1.pdf (10)  docs/report2.pdf (2)  docs/report10.pdf (1)
 ///   docs/nested/deep-report.txt (3)
 /// </summary>
-public sealed class FileSystemServiceTests : IDisposable
-{
+public sealed class FileSystemServiceTests : IDisposable {
     private readonly TempDirectory _temp = new();
 
-    public FileSystemServiceTests()
-    {
+    public FileSystemServiceTests() {
         _temp.File("readme.txt", "hello");
         _temp.File("docs/report1.pdf", "1234567890");
         _temp.File("docs/report2.pdf", "xy");
@@ -29,8 +27,7 @@ public sealed class FileSystemServiceTests : IDisposable
 
     public void Dispose() => _temp.Dispose();
 
-    private FileSystemService CreateService(Action<FileBrowserOptions>? configure = null)
-    {
+    private FileSystemService CreateService(Action<FileBrowserOptions>? configure = null) {
         var options = new FileBrowserOptions();
         configure?.Invoke(options);
         return new FileSystemService(new PathResolver(_temp.Root), Options.Create(options), new MemoryCache(new MemoryCacheOptions()));
@@ -41,8 +38,7 @@ public sealed class FileSystemServiceTests : IDisposable
     // ---- Browse ---------------------------------------------------------------------------------
 
     [Fact]
-    public void Browse_lists_folders_first_with_counts_and_sizes()
-    {
+    public void Browse_lists_folders_first_with_counts_and_sizes() {
         var listing = CreateService().Browse(null, SortField.Name, false, 0, 100);
 
         Assert.Equal(new[] { "docs", "readme.txt" }, Names(listing.Entries));
@@ -53,8 +49,7 @@ public sealed class FileSystemServiceTests : IDisposable
     }
 
     [Fact]
-    public void Browse_sorts_names_naturally()
-    {
+    public void Browse_sorts_names_naturally() {
         var listing = CreateService().Browse("docs", SortField.Name, false, 0, 100);
 
         Assert.Equal(new[] { "nested", "report1.pdf", "report2.pdf", "report10.pdf" }, Names(listing.Entries));
@@ -62,16 +57,14 @@ public sealed class FileSystemServiceTests : IDisposable
     }
 
     [Fact]
-    public void Browse_sorts_by_size_descending_but_keeps_folders_first()
-    {
+    public void Browse_sorts_by_size_descending_but_keeps_folders_first() {
         var listing = CreateService().Browse("docs", SortField.Size, true, 0, 100);
 
         Assert.Equal(new[] { "nested", "report1.pdf", "report2.pdf", "report10.pdf" }, Names(listing.Entries));
     }
 
     [Fact]
-    public void Browse_pages_but_totals_cover_the_whole_folder()
-    {
+    public void Browse_pages_but_totals_cover_the_whole_folder() {
         var listing = CreateService().Browse("docs", SortField.Name, false, skip: 1, take: 2);
 
         Assert.Equal(new[] { "report1.pdf", "report2.pdf" }, Names(listing.Entries));
@@ -81,8 +74,7 @@ public sealed class FileSystemServiceTests : IDisposable
     }
 
     [Fact]
-    public void Browse_reports_missing_folders_and_files_clearly()
-    {
+    public void Browse_reports_missing_folders_and_files_clearly() {
         var service = CreateService();
 
         Assert.Equal(404, Assert.Throws<ApiException>(() => service.Browse("nope", SortField.Name, false, 0, 10)).StatusCode);
@@ -92,8 +84,7 @@ public sealed class FileSystemServiceTests : IDisposable
     // ---- Search ---------------------------------------------------------------------------------
 
     [Fact]
-    public void Search_is_recursive_and_case_insensitive()
-    {
+    public void Search_is_recursive_and_case_insensitive() {
         var result = CreateService().Search(null, "REPORT", SortField.Name, false, CancellationToken.None);
 
         Assert.Equal(4, result.FileCount);
@@ -102,8 +93,7 @@ public sealed class FileSystemServiceTests : IDisposable
     }
 
     [Fact]
-    public void Search_supports_wildcards()
-    {
+    public void Search_supports_wildcards() {
         var result = CreateService().Search("docs", "*.pdf", SortField.Name, false, CancellationToken.None);
 
         Assert.Equal(new[] { "report1.pdf", "report2.pdf", "report10.pdf" }, Names(result.Entries));
@@ -111,8 +101,7 @@ public sealed class FileSystemServiceTests : IDisposable
     }
 
     [Fact]
-    public void Search_also_finds_folders()
-    {
+    public void Search_also_finds_folders() {
         var result = CreateService().Search(null, "nest", SortField.Name, false, CancellationToken.None);
 
         var match = Assert.Single(result.Entries);
@@ -121,8 +110,7 @@ public sealed class FileSystemServiceTests : IDisposable
     }
 
     [Fact]
-    public void Search_stops_at_the_result_limit()
-    {
+    public void Search_stops_at_the_result_limit() {
         var result = CreateService(o => o.MaxSearchResults = 2).Search(null, "report", SortField.Name, false, CancellationToken.None);
 
         Assert.Equal(2, result.Entries.Count);
@@ -131,8 +119,7 @@ public sealed class FileSystemServiceTests : IDisposable
     }
 
     [Fact]
-    public void Search_with_exactly_the_limit_is_not_truncated()
-    {
+    public void Search_with_exactly_the_limit_is_not_truncated() {
         var result = CreateService(o => o.MaxSearchResults = 4).Search(null, "report", SortField.Name, false, CancellationToken.None);
 
         Assert.Equal(4, result.Entries.Count);
@@ -140,8 +127,7 @@ public sealed class FileSystemServiceTests : IDisposable
     }
 
     [Fact]
-    public void Search_stops_when_the_client_cancels()
-    {
+    public void Search_stops_when_the_client_cancels() {
         using var cancelled = new CancellationTokenSource();
         cancelled.Cancel();
 
@@ -152,8 +138,7 @@ public sealed class FileSystemServiceTests : IDisposable
     // ---- Folder stats ---------------------------------------------------------------------------
 
     [Fact]
-    public void Folder_stats_count_everything_recursively_and_are_cached_until_a_change()
-    {
+    public void Folder_stats_count_everything_recursively_and_are_cached_until_a_change() {
         var service = CreateService();
 
         var first = service.GetFolderStats(null, CancellationToken.None);
@@ -173,8 +158,7 @@ public sealed class FileSystemServiceTests : IDisposable
     // ---- Upload ---------------------------------------------------------------------------------
 
     [Fact]
-    public async Task Upload_writes_the_file_and_refuses_to_overwrite_unless_asked()
-    {
+    public async Task Upload_writes_the_file_and_refuses_to_overwrite_unless_asked() {
         var service = CreateService();
 
         var saved = await service.SaveFileAsync("docs", "new.txt", Content("first"), overwrite: false, CancellationToken.None);
@@ -193,8 +177,7 @@ public sealed class FileSystemServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Upload_rejects_names_that_try_to_escape_the_folder()
-    {
+    public async Task Upload_rejects_names_that_try_to_escape_the_folder() {
         await Assert.ThrowsAsync<ApiException>(
             () => CreateService().SaveFileAsync(null, "..", Content("x"), false, CancellationToken.None));
     }
@@ -202,8 +185,7 @@ public sealed class FileSystemServiceTests : IDisposable
     // ---- Create / rename / move / copy / delete ---------------------------------------------------
 
     [Fact]
-    public void Create_folder_and_rename()
-    {
+    public void Create_folder_and_rename() {
         var service = CreateService();
 
         var folder = service.CreateFolder("docs", "archive");
@@ -216,8 +198,7 @@ public sealed class FileSystemServiceTests : IDisposable
     }
 
     [Fact]
-    public void Copy_duplicates_a_folder_tree_and_move_relocates_a_file()
-    {
+    public void Copy_duplicates_a_folder_tree_and_move_relocates_a_file() {
         var service = CreateService();
         _temp.Folder("backup");
 
@@ -232,8 +213,7 @@ public sealed class FileSystemServiceTests : IDisposable
     }
 
     [Fact]
-    public void Transfer_reports_per_item_failures_without_stopping()
-    {
+    public void Transfer_reports_per_item_failures_without_stopping() {
         var service = CreateService();
 
         var result = service.Transfer(new[] { "docs", "missing.txt", "readme.txt" }, "docs/nested", copy: true, CancellationToken.None);
@@ -244,8 +224,7 @@ public sealed class FileSystemServiceTests : IDisposable
     }
 
     [Fact]
-    public void Delete_removes_files_and_folders_but_never_the_home_directory()
-    {
+    public void Delete_removes_files_and_folders_but_never_the_home_directory() {
         var service = CreateService();
 
         var result = service.Delete(new[] { "docs", "readme.txt", "" }, CancellationToken.None);
@@ -257,8 +236,7 @@ public sealed class FileSystemServiceTests : IDisposable
     }
 
     [Fact]
-    public void Delete_that_fails_halfway_still_refreshes_folder_sizes_and_hides_server_paths()
-    {
+    public void Delete_that_fails_halfway_still_refreshes_folder_sizes_and_hides_server_paths() {
         if (!OperatingSystem.IsWindows()) return; // Linux allows deleting read-only files
 
         var service = CreateService();
@@ -273,8 +251,7 @@ public sealed class FileSystemServiceTests : IDisposable
     }
 
     [Fact]
-    public void Selecting_a_folder_and_its_contents_handles_the_folder_once()
-    {
+    public void Selecting_a_folder_and_its_contents_handles_the_folder_once() {
         var service = CreateService();
         _temp.Folder("backup");
         var selection = new[] { "docs", "docs/nested", "docs/nested/deep-report.txt" };
@@ -289,8 +266,7 @@ public sealed class FileSystemServiceTests : IDisposable
     }
 
     [Fact]
-    public void A_copy_that_fails_leaves_nothing_behind()
-    {
+    public void A_copy_that_fails_leaves_nothing_behind() {
         if (!OperatingSystem.IsWindows()) return; // other systems do not lock open files
 
         _temp.Folder("backup");
@@ -303,8 +279,7 @@ public sealed class FileSystemServiceTests : IDisposable
     // ---- Links ------------------------------------------------------------------------------------
 
     [Fact]
-    public void Links_out_of_the_home_directory_are_not_listed_followed_or_copied()
-    {
+    public void Links_out_of_the_home_directory_are_not_listed_followed_or_copied() {
         using var outside = new TempDirectory();
         outside.File("secret.txt", "secret");
         _temp.Link("docs/link", outside.Root);

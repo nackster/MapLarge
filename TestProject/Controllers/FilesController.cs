@@ -1,7 +1,7 @@
-using MapLarge.FileBrowser.Configuration;
-using MapLarge.FileBrowser.Infrastructure;
-using MapLarge.FileBrowser.Models;
-using MapLarge.FileBrowser.Services;
+using TestProject.Configuration;
+using TestProject.Infrastructure;
+using TestProject.Models;
+using TestProject.Services;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
 
-namespace MapLarge.FileBrowser.Controllers;
+namespace TestProject.Controllers;
 
 /// <summary>
 /// The JSON Web API. Deliberately thin: it reads the HTTP request, calls <see cref="FileSystemService"/>
@@ -25,8 +25,7 @@ namespace MapLarge.FileBrowser.Controllers;
 /// </summary>
 [ApiController]
 [Route("api")]
-public sealed class FilesController(FileSystemService files, IOptions<FileBrowserOptions> options) : ControllerBase
-{
+public sealed class FilesController(FileSystemService files, IOptions<FileBrowserOptions> options) : ControllerBase {
     private static readonly FileExtensionContentTypeProvider ContentTypes = new();
 
     [HttpGet("browse")]
@@ -52,15 +51,13 @@ public sealed class FilesController(FileSystemService files, IOptions<FileBrowse
     /// downloads and seek in video/audio.
     /// </summary>
     [HttpGet("download")]
-    public IActionResult Download(string path)
-    {
+    public IActionResult Download(string path) {
         // Opened here rather than with PhysicalFile(), so a locked file is reported like any other error.
         var file = files.OpenFile(path); // MVC closes it after sending
         if (!ContentTypes.TryGetContentType(file.Name, out var contentType))
             contentType = "application/octet-stream";
 
-        return new FileStreamResult(file, contentType)
-        {
+        return new FileStreamResult(file, contentType) {
             FileDownloadName = Path.GetFileName(file.Name),
             LastModified = System.IO.File.GetLastWriteTimeUtc(file.Name),
             EnableRangeProcessing = true,
@@ -73,8 +70,7 @@ public sealed class FilesController(FileSystemService files, IOptions<FileBrowse
     /// </summary>
     [HttpPost("upload")]
     [DisableFormValueModelBinding] // otherwise MVC reads the whole body before we can stream it
-    public async Task<IReadOnlyList<FileEntry>> Upload(string? path, bool overwrite = false, CancellationToken ct = default)
-    {
+    public async Task<IReadOnlyList<FileEntry>> Upload(string? path, bool overwrite = false, CancellationToken ct = default) {
         if (!MediaTypeHeaderValue.TryParse(Request.ContentType, out var mediaType)
             || !mediaType.MediaType.Equals("multipart/form-data", StringComparison.OrdinalIgnoreCase))
             throw ApiException.BadRequest("Expected a multipart/form-data request.");
@@ -89,8 +85,7 @@ public sealed class FilesController(FileSystemService files, IOptions<FileBrowse
         var reader = new MultipartReader(boundary, Request.Body);
         var saved = new List<FileEntry>();
 
-        for (var section = await reader.ReadNextSectionAsync(ct); section is not null; section = await reader.ReadNextSectionAsync(ct))
-        {
+        for (var section = await reader.ReadNextSectionAsync(ct); section is not null; section = await reader.ReadNextSectionAsync(ct)) {
             if (!ContentDispositionHeaderValue.TryParse(section.ContentDisposition, out var disposition)
                 || !disposition.IsFileDisposition())
                 continue; // ignore ordinary form fields

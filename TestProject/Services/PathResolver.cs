@@ -1,6 +1,6 @@
-using MapLarge.FileBrowser.Infrastructure;
+using TestProject.Infrastructure;
 
-namespace MapLarge.FileBrowser.Services;
+namespace TestProject.Services;
 
 /// <summary>
 /// Translates between the paths the browser uses ("docs/report.pdf", relative to the home directory,
@@ -10,8 +10,7 @@ namespace MapLarge.FileBrowser.Services;
 /// <see cref="ToFullPath"/>, which rejects anything that would land outside the home directory
 /// ("../../Windows", "C:\Windows", "docs/../../secret", or a link that points somewhere else).
 /// </summary>
-public sealed class PathResolver
-{
+public sealed class PathResolver {
     /// <summary>Windows file names are case-insensitive, Linux ones are not.</summary>
     private static readonly StringComparison PathComparison =
         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
@@ -21,8 +20,7 @@ public sealed class PathResolver
     /// <summary>Root plus a trailing separator, e.g. "C:\data\". Used to cut the root off full paths.</summary>
     private readonly string _rootWithSeparator;
 
-    public PathResolver(string homeDirectory)
-    {
+    public PathResolver(string homeDirectory) {
         var full = Path.GetFullPath(homeDirectory);
         Directory.CreateDirectory(full); // no-op if it already exists
 
@@ -47,8 +45,7 @@ public sealed class PathResolver
     /// Client path -> absolute path. Null/empty means the home directory itself.
     /// Throws 400 if the result would be outside the home directory.
     /// </summary>
-    public string ToFullPath(string? relativePath)
-    {
+    public string ToFullPath(string? relativePath) {
         var normalized = (relativePath ?? "").Replace('\\', '/').Trim('/');
         if (normalized.Length == 0) return Root;
 
@@ -63,8 +60,7 @@ public sealed class PathResolver
 
         // GetFullPath only looks at the text. A link inside the home directory could still lead out of it,
         // so no folder on the way down may be one. (The home directory itself may be a link.)
-        for (var current = full; current.Length > Root.Length; current = Path.GetDirectoryName(current)!)
-        {
+        for (var current = full; current.Length > Root.Length; current = Path.GetDirectoryName(current)!) {
             if (IsLink(current)) throw ApiException.BadRequest("Links cannot be opened.");
         }
 
@@ -75,8 +71,7 @@ public sealed class PathResolver
     public static bool IsLink(string path) => new FileInfo(path).LinkTarget is not null;
 
     /// <summary>Absolute path -> client path ("" for the home directory, '/' separators).</summary>
-    public string ToRelativePath(string fullPath)
-    {
+    public string ToRelativePath(string fullPath) {
         var path = Path.TrimEndingDirectorySeparator(fullPath);
         if (path.Equals(Root, PathComparison)) return "";
 
@@ -85,8 +80,7 @@ public sealed class PathResolver
     }
 
     /// <summary>Deleting, renaming or moving the home directory itself is never allowed.</summary>
-    public void EnsureNotRoot(string fullPath)
-    {
+    public void EnsureNotRoot(string fullPath) {
         if (Path.TrimEndingDirectorySeparator(fullPath).Equals(Root, PathComparison))
             throw ApiException.BadRequest("The home directory itself cannot be changed.");
     }
@@ -95,8 +89,7 @@ public sealed class PathResolver
     /// True if <paramref name="path"/> is <paramref name="ancestor"/> or somewhere inside it.
     /// Compares whole path segments, so "C:\data2" is NOT inside "C:\data".
     /// </summary>
-    public static bool IsSameOrDescendant(string path, string ancestor)
-    {
+    public static bool IsSameOrDescendant(string path, string ancestor) {
         var p = Path.TrimEndingDirectorySeparator(path);
         var a = Path.TrimEndingDirectorySeparator(ancestor);
 
@@ -110,15 +103,13 @@ public sealed class PathResolver
     }
 
     /// <summary>Validates a single file/folder name typed by a user (no separators, no "..").</summary>
-    public static string ValidateName(string? name)
-    {
+    public static string ValidateName(string? name) {
         var trimmed = name?.Trim();
         if (string.IsNullOrEmpty(trimmed)
             || trimmed is "." or ".."
             || trimmed.IndexOfAny(InvalidNameChars) >= 0
             || trimmed.Contains('/')
-            || trimmed.Contains('\\'))
-        {
+            || trimmed.Contains('\\')) {
             throw ApiException.BadRequest($"'{name}' is not a valid file or folder name.");
         }
         return trimmed;

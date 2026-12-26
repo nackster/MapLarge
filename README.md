@@ -3,38 +3,41 @@
 A web service API to browse, search, upload and download files under a configurable home directory,
 plus a single page app (vanilla JavaScript, no UI framework) to use it.
 
-* **Back end:** ASP.NET Core (.NET 10), one controller, two services. No database, no templates.
+* **Starting point:** the supplied empty project. `TestProject` keeps its name, solution, `Program` class, ports and
+  .NET 8 target; `FilesController` replaces the placeholder `TestController`.
+* **Back end:** ASP.NET Core, one controller, two services. No database, no templates.
 * **Front end:** static `index.html` + ES modules. All HTML is rendered in the browser.
 * **Docs:** [docs/DESIGN.md](docs/DESIGN.md) covers the design, performance, security and trade-offs.
 
 ## Run it
 
-Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
+Requires the [.NET SDK](https://dotnet.microsoft.com/download), version 8 or newer.
 
 ```powershell
-dotnet run --project src/MapLarge.FileBrowser
+dotnet run --project TestProject
 ```
 
-Open <http://localhost:5080> and click **Open file browser**. Or open the solution
-`MapLarge.FileBrowser.sln` in Visual Studio 2026 / Rider / VS Code and press F5.
+Open <https://localhost:7146> and click **Open file browser**. If the browser warns about the certificate, run
+`dotnet dev-certs https --trust` once. Or open `TestProject/TestProject.sln` in Visual Studio 2022+, Rider or VS Code
+and press F5.
 
 Run the tests:
 
 ```powershell
-dotnet test
+dotnet test TestProject.Tests
 ```
 
 ## Choosing the home directory
 
-By default the app serves `src/MapLarge.FileBrowser/data` (created on first run). Point it anywhere with
+By default the app serves `TestProject/data` (created on first run). Point it anywhere with
 the `FileBrowser:HomeDirectory` setting:
 
 ```powershell
 # command line
-dotnet run --project src/MapLarge.FileBrowser -- --FileBrowser:HomeDirectory="C:\Users\Public"
+dotnet run --project TestProject -- --FileBrowser:HomeDirectory="C:\Users\Public"
 
 # environment variable (note the double underscore)
-$env:FileBrowser__HomeDirectory = "C:\Users\Public"; dotnet run --project src/MapLarge.FileBrowser
+$env:FileBrowser__HomeDirectory = "C:\Users\Public"; dotnet run --project TestProject
 ```
 
 Other settings (`appsettings.json`, section `FileBrowser`):
@@ -56,8 +59,8 @@ login, so do not expose it to a network you do not trust.
 | Requirement | Where |
 |---|---|
 | Web API: browse & search, JSON | `GET api/browse`, `GET api/search` in `FilesController` |
-| Deep-linkable URLs | `wwwroot/js/router.js`, e.g. `/#/docs/2024?q=budget&sort=size&desc=1` |
-| SPA in vanilla JS | `wwwroot/js/*.js`; the server never renders HTML |
+| Deep-linkable URLs | `TestProject/wwwroot/js/router.js`, e.g. `/#/docs/2024?q=budget&sort=size&desc=1` |
+| SPA in vanilla JS | `TestProject/wwwroot/js/*.js`; the server never renders HTML |
 | Upload / download | `POST api/upload` (streamed multipart, drag & drop, progress), `GET api/download` (range requests) |
 | File & folder counts and sizes for the view | Summary line above the table; per-folder recursive size on demand |
 | Configurable home directory | `FileBrowser:HomeDirectory` |

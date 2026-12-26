@@ -1,4 +1,4 @@
-namespace MapLarge.FileBrowser.Models;
+namespace TestProject.Models;
 
 // Data shapes exchanged with the browser as JSON (property names are camelCased on the wire).
 // Records give immutability, value equality and a one-line declaration.

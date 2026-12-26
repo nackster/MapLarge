@@ -8,4 +8,4 @@ obj/
 TestResults/
 
 # Default home directory: files users upload at runtime
-src/MapLarge.FileBrowser/data/
+TestProject/data/
