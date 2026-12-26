@@ -28,7 +28,7 @@ namespace TestProject {
             builder.Services.AddSingleton<FileSystemService>();
             builder.Services.AddMemoryCache();
 
-            builder.Services.AddControllers(mvc => mvc.Filters.Add<ApiExceptionFilter>());
+            builder.Services.AddControllers();
 
             // JSON listings of big folders compress ~10x; Fastest keeps CPU cost low under load.
             builder.Services.AddResponseCompression(o => {
@@ -45,7 +45,7 @@ namespace TestProject {
             builder.Services.AddRateLimiter(o => {
                 o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
                 o.AddConcurrencyLimiter(RateLimitPolicies.DiskScan, limiter => {
-                    limiter.PermitLimit = Math.Max(2, Environment.ProcessorCount);
+                    limiter.PermitLimit = Math.Max(2, Environment.ProcessorCount / 2); // the other half stays free
                     limiter.QueueLimit = 100;
                     limiter.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
                 });

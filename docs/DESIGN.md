@@ -8,7 +8,7 @@
  js/app.js    the component                       FilesController       HTTP in and out, nothing else
    router.js  URL <-> state          -- fetch -->   FileSystemService   all disk work
    view.js    state + data -> HTML   <-- JSON --      PathResolver      keeps every path inside home
-   api.js     calls the server                    ApiExceptionFilter    exceptions -> HTTP errors
+   api.js     calls the server                    ApiControllerBase     exceptions -> HTTP errors
    format.js  bytes, dates, escaping              Dtos.cs               JSON shapes
 ```
 
@@ -27,8 +27,8 @@ would add code without adding anything else.
 | Big folders | Read once with `FileSystemEnumerable`, which turns each OS entry straight into a DTO without a `FileInfo`. Sorted O(n log n), sent one page at a time, compressed. |
 | Sorting | Natural order (`file2` before `file10`) compared character by character, with no allocations. |
 | Searching big trees | Names are compared before any string is created. Stops at a result limit or a time limit, and as soon as the browser cancels. |
-| Many heavy requests | A concurrency limiter covers only the whole-tree scans (search, folder size), so browsing stays fast. |
-| Folder sizes | Filled in after the list is shown, one folder at a time, and stopped when the user moves on. Cached for 30 seconds. Any change made through the app expires all of them at once. |
+| Many heavy requests | A concurrency limiter covers only the whole-tree scans (search, folder size) and leaves half the processor cores free, so browsing stays fast. |
+| Folder sizes | Filled in after the list is shown, one folder at a time, and stopped when the user moves on. Limited to 15 seconds each. Cached for 30 seconds. Any change made through the app expires all of them at once. |
 | Uploads and downloads | Streamed. Memory use does not depend on file size. |
 
 ## Security

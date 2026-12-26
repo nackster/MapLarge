@@ -14,7 +14,7 @@ namespace TestProject.Controllers;
 
 /// <summary>
 /// The JSON Web API. Deliberately thin: it reads the HTTP request, calls <see cref="FileSystemService"/>
-/// and returns the result. Validation and error mapping live elsewhere (service + ApiExceptionFilter).
+/// and returns the result. Validation and error mapping live elsewhere (service + ApiControllerBase).
 ///
 ///   GET  api/browse?path=&amp;sort=&amp;desc=&amp;skip=&amp;take=   one page of a folder
 ///   GET  api/search?path=&amp;q=&amp;sort=&amp;desc=              recursive name search
@@ -25,12 +25,13 @@ namespace TestProject.Controllers;
 /// </summary>
 [ApiController]
 [Route("api")]
-public sealed class FilesController(FileSystemService files, IOptions<FileBrowserOptions> options) : ControllerBase {
+public sealed class FilesController(FileSystemService files, IOptions<FileBrowserOptions> options, ILogger<FilesController> logger)
+    : ApiControllerBase(logger) {
     private static readonly FileExtensionContentTypeProvider ContentTypes = new();
 
     [HttpGet("browse")]
-    public DirectoryListing Browse(string? path, SortField sort = SortField.Name, bool desc = false, int skip = 0, int take = 200)
-        => files.Browse(path, sort, desc, skip, take);
+    public ActionResult<DirectoryListing> Browse(string? path, SortField sort = SortField.Name, bool desc = false, int skip = 0, int take = 200)
+        => Run(() => files.Browse(path, sort, desc, skip, take));
 
     /// <remarks>
     /// The CancellationToken is HttpContext.RequestAborted: when the user types another letter the browser
@@ -38,13 +39,13 @@ public sealed class FilesController(FileSystemService files, IOptions<FileBrowse
     /// </remarks>
     [HttpGet("search")]
     [EnableRateLimiting(RateLimitPolicies.DiskScan)]
-    public SearchResult Search(string? path, string q, SortField sort = SortField.Name, bool desc = false, CancellationToken ct = default)
-        => files.Search(path, q, sort, desc, ct);
+    public ActionResult<SearchResult> Search(string? path, string q, SortField sort = SortField.Name, bool desc = false, CancellationToken ct = default)
+        => Run(() => files.Search(path, q, sort, desc, ct));
 
     [HttpGet("stats")]
     [EnableRateLimiting(RateLimitPolicies.DiskScan)]
-    public FolderStats Stats(string? path, CancellationToken ct = default)
-        => files.GetFolderStats(path, ct);
+    public ActionResult<FolderStats> Stats(string? path, CancellationToken ct = default)
+        => Run(() => files.GetFolderStats(path, ct));
 
     /// <summary>
     /// Streams the file straight from disk (never loaded into memory). Range support lets browsers resume
@@ -53,7 +54,8 @@ public sealed class FilesController(FileSystemService files, IOptions<FileBrowse
     [HttpGet("download")]
     public IActionResult Download(string path) {
         // Opened here rather than with PhysicalFile(), so a locked file is reported like any other error.
-        var file = files.OpenFile(path); // MVC closes it after sending
+        var opened = Run(() => files.OpenFile(path));
+        if (opened.Value is not { } file) return opened.Result!; // MVC closes the file after sending it
         if (!ContentTypes.TryGetContentType(file.Name, out var contentType))
             contentType = "application/octet-stream";
 
@@ -70,7 +72,10 @@ public sealed class FilesController(FileSystemService files, IOptions<FileBrowse
     /// </summary>
     [HttpPost("upload")]
     [DisableFormValueModelBinding] // otherwise MVC reads the whole body before we can stream it
-    public async Task<IReadOnlyList<FileEntry>> Upload(string? path, bool overwrite = false, CancellationToken ct = default) {
+    public Task<ActionResult<IReadOnlyList<FileEntry>>> Upload(string? path, bool overwrite = false, CancellationToken ct = default)
+        => RunAsync(() => SaveUploadedFiles(path, overwrite, ct));
+
+    private async Task<IReadOnlyList<FileEntry>> SaveUploadedFiles(string? path, bool overwrite, CancellationToken ct) {
         if (!MediaTypeHeaderValue.TryParse(Request.ContentType, out var mediaType)
             || !mediaType.MediaType.Equals("multipart/form-data", StringComparison.OrdinalIgnoreCase))
             throw ApiException.BadRequest("Expected a multipart/form-data request.");
@@ -102,21 +107,21 @@ public sealed class FilesController(FileSystemService files, IOptions<FileBrowse
     }
 
     [HttpPost("folder")]
-    public FileEntry CreateFolder(CreateFolderRequest request) => files.CreateFolder(request.Path, request.Name);
+    public ActionResult<FileEntry> CreateFolder(CreateFolderRequest request) => Run(() => files.CreateFolder(request.Path, request.Name));
 
     [HttpPost("rename")]
-    public FileEntry Rename(RenameRequest request) => files.Rename(request.Path, request.NewName);
+    public ActionResult<FileEntry> Rename(RenameRequest request) => Run(() => files.Rename(request.Path, request.NewName));
 
     [HttpPost("move")]
-    public OperationResult Move(TransferRequest request, CancellationToken ct = default)
-        => files.Transfer(request.Sources, request.Destination, copy: false, ct);
+    public ActionResult<OperationResult> Move(TransferRequest request, CancellationToken ct = default)
+        => Run(() => files.Transfer(request.Sources, request.Destination, copy: false, ct));
 
     [HttpPost("copy")]
-    public OperationResult Copy(TransferRequest request, CancellationToken ct = default)
-        => files.Transfer(request.Sources, request.Destination, copy: true, ct);
+    public ActionResult<OperationResult> Copy(TransferRequest request, CancellationToken ct = default)
+        => Run(() => files.Transfer(request.Sources, request.Destination, copy: true, ct));
 
     /// <remarks>POST rather than DELETE because it takes a list in the body (some proxies drop DELETE bodies).</remarks>
     [HttpPost("delete")]
-    public OperationResult Delete(DeleteRequest request, CancellationToken ct = default)
-        => files.Delete(request.Paths, ct);
+    public ActionResult<OperationResult> Delete(DeleteRequest request, CancellationToken ct = default)
+        => Run(() => files.Delete(request.Paths, ct));
 }

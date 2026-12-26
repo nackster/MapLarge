@@ -47,7 +47,7 @@ Other settings (`appsettings.json`, section `FileBrowser`):
 | `HomeDirectory` | `""` → `./data` | Root folder users can see. Nothing outside it is reachable. |
 | `MaxPageSize` | 1000 | Most entries one browse call returns. |
 | `MaxSearchResults` | 1000 | Search stops scanning after this many matches. |
-| `SearchTimeoutSeconds` | 15 | Search returns partial results after this long. |
+| `ScanTimeoutSeconds` | 15 | A search or folder size returns partial results after this long. |
 | `StatsCacheSeconds` | 30 | How long a computed folder size is reused. |
 | `MaxUploadBytes` | 1 GB | Largest upload. |
 

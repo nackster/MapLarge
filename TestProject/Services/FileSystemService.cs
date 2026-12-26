@@ -90,10 +90,9 @@ public sealed class FileSystemService {
         var limit = Math.Max(1, _options.MaxSearchResults);
         var stopwatch = Stopwatch.StartNew();
 
-        // One token that fires if the client disconnects OR the time budget runs out. Both are normal, so the scan
-        // just stops, without an exception: the predicate lets the next entry through and the loop below ends.
-        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        budget.CancelAfter(TimeSpan.FromSeconds(Math.Max(1, _options.SearchTimeoutSeconds)));
+        // The token firing is normal, so the scan just stops, without an exception: the predicate lets the next
+        // entry through and the loop below ends.
+        using var budget = StartScanBudget(cancellationToken);
         var token = budget.Token;
 
         var matches = new FileSystemEnumerable<FileEntry>(fullPath, (ref FileSystemEntry e) => {
@@ -135,7 +134,7 @@ public sealed class FileSystemService {
         if (_cache.TryGetValue(cacheKey, out FolderStats? cached) && cached is not null)
             return cached with { Cached = true };
 
-        var stopwatch = Stopwatch.StartNew();
+        using var budget = StartScanBudget(cancellationToken);
         var generation = _cacheGeneration.Token; // captured BEFORE scanning: a change during the scan expires this result
 
         // Each entry is reduced to a single number: -1 for a folder, otherwise the file size.
@@ -147,18 +146,25 @@ public sealed class FileSystemService {
 
         long files = 0, folders = 0, bytes = 0;
         foreach (var size in sizes) {
-            if (cancellationToken.IsCancellationRequested) break; // the client left: nobody reads the answer
+            if (budget.IsCancellationRequested) break;
             if (size < 0) folders++;
             else { files++; bytes += size; }
         }
 
-        var stats = new FolderStats(relativePath, files, folders, bytes, stopwatch.ElapsedMilliseconds, Cached: false);
-        if (cancellationToken.IsCancellationRequested) return stats; // incomplete, so never cache it
+        var stats = new FolderStats(relativePath, files, folders, bytes, TimedOut: budget.IsCancellationRequested, Cached: false);
+        if (cancellationToken.IsCancellationRequested) return stats; // the client left: nobody reads this, never cache it
 
         _cache.Set(cacheKey, stats, new MemoryCacheEntryOptions {
             AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(Math.Max(1, _options.StatsCacheSeconds)),
         }.AddExpirationToken(new CancellationChangeToken(generation)));
         return stats;
+    }
+
+    /// <summary>Limits one scan of a folder tree: fires if the client disconnects OR the time is up.</summary>
+    private CancellationTokenSource StartScanBudget(CancellationToken clientLeft) {
+        var budget = CancellationTokenSource.CreateLinkedTokenSource(clientLeft);
+        budget.CancelAfter(TimeSpan.FromSeconds(Math.Max(1, _options.ScanTimeoutSeconds)));
+        return budget;
     }
 
     /// <summary>Opens an existing file for streaming to the client. The caller closes it.</summary>

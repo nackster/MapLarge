@@ -1,6 +1,8 @@
 // Thin client for the C# Web API. Every function returns a Promise of parsed JSON or throws ApiError.
 // URLs are relative ("api/...") so the app also works when hosted under a sub-path.
 
+const READ_TIMEOUT_MS = 30_000;
+
 export class ApiError extends Error {
   constructor(status, message) {
     super(message);
@@ -28,7 +30,14 @@ function errorMessage(status, body, fallback) {
 }
 
 async function request(url, { method = 'GET', body, signal } = {}) {
-  const init = { method, signal, headers: { Accept: 'application/json' } };
+  // Reads give up after a while, so a stuck server never leaves the page waiting. Changes (copying a big
+  // folder, say) may rightly take longer.
+  const timeout = method === 'GET' ? AbortSignal.timeout(READ_TIMEOUT_MS) : null;
+  const init = {
+    method,
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.any([signal, timeout].filter(Boolean)),
+  };
   if (body !== undefined) {
     init.body = JSON.stringify(body);
     init.headers['Content-Type'] = 'application/json';
@@ -36,7 +45,9 @@ async function request(url, { method = 'GET', body, signal } = {}) {
 
   const response = await fetch(url, init).catch(err => {
     if (signal?.aborted) throw err; // cancelled by us, not a problem
-    throw new ApiError(0, 'Cannot reach the server. Check that it is running, then click Refresh.');
+    throw new ApiError(0, timeout?.aborted
+      ? 'The server is taking too long. Click Refresh to try again.'
+      : 'Cannot reach the server. Check that it is running, then click Refresh.');
   });
   const isJson = response.headers.get('Content-Type')?.includes('json');
   const data = isJson ? await response.json() : null;

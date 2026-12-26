@@ -18,8 +18,8 @@ public sealed class FileBrowserOptions {
     /// <summary>A search stops scanning the disk once it has this many matches.</summary>
     public int MaxSearchResults { get; set; } = 1000;
 
-    /// <summary>A search returns whatever it found so far after this long.</summary>
-    public int SearchTimeoutSeconds { get; set; } = 15;
+    /// <summary>A search or folder size returns whatever it found so far after this long.</summary>
+    public int ScanTimeoutSeconds { get; set; } = 15;
 
     /// <summary>How long a recursive folder-size result is reused before the disk is scanned again.</summary>
     public int StatsCacheSeconds { get; set; } = 30;

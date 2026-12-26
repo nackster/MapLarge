@@ -157,8 +157,9 @@ export class FileBrowser {
     for (const cell of this.#el.table.querySelectorAll('[data-size-of]')) {
       try {
         const stats = await api.folderStats(cell.dataset.sizeOf, signal);
-        cell.textContent = formatBytes(stats.totalSize);
-        cell.title = `${plural(stats.fileCount, 'file')}, ${plural(stats.folderCount, 'folder')} inside`;
+        const more = stats.timedOut ? 'more than ' : ''; // too big to count in time
+        cell.textContent = more + formatBytes(stats.totalSize);
+        cell.title = `${more}${plural(stats.fileCount, 'file')}, ${plural(stats.folderCount, 'folder')} inside`;
       } catch (err) {
         if (signal.aborted) return;
         cell.textContent = '—';
@@ -249,7 +250,9 @@ export class FileBrowser {
     this.#mutate(`Upload of ${plural(files.length, 'file')} (${size})`, async () => {
       const failed = await sendAll(files, false);
       const existing = failed.filter(f => f.exists);
-      if (existing.length === 0 || !confirm(`Overwrite ${existing.map(f => `"${f.path}"`).join(', ')}?`)) return { failed };
+      const names = existing.slice(0, 5).map(f => `"${f.path}"`).join(', ');
+      const others = existing.length > 5 ? ` and ${existing.length - 5} more` : '';
+      if (existing.length === 0 || !confirm(`Overwrite ${names}${others}?`)) return { failed };
 
       const stillFailed = await sendAll(existing.map(f => f.file), true);
       return { failed: [...failed.filter(f => !f.exists), ...stillFailed] };

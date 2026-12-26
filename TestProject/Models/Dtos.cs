@@ -36,8 +36,8 @@ public sealed record SearchResult(
     bool TimedOut,
     long ElapsedMs);
 
-/// <summary>Everything below a folder, counted recursively.</summary>
-public sealed record FolderStats(string Path, long FileCount, long FolderCount, long TotalSize, long ElapsedMs, bool Cached);
+/// <summary>Everything below a folder, counted recursively. TimedOut = too big to count in time, so the real totals are higher.</summary>
+public sealed record FolderStats(string Path, long FileCount, long FolderCount, long TotalSize, bool TimedOut, bool Cached);
 
 /// <summary>Result of a batch operation: each item succeeds or fails on its own.</summary>
 public sealed record OperationResult(IReadOnlyList<string> Succeeded, IReadOnlyList<OperationError> Failed);
