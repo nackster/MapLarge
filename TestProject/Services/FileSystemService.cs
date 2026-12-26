@@ -90,7 +90,8 @@ public sealed class FileSystemService {
         var limit = Math.Max(1, _options.MaxSearchResults);
         var stopwatch = Stopwatch.StartNew();
 
-        // One token that fires if the client disconnects OR the time budget runs out.
+        // One token that fires if the client disconnects OR the time budget runs out. Both are normal, so the scan
+        // just stops, without an exception: the predicate lets the next entry through and the loop below ends.
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         budget.CancelAfter(TimeSpan.FromSeconds(Math.Max(1, _options.SearchTimeoutSeconds)));
         var token = budget.Token;
@@ -102,7 +103,7 @@ public sealed class FileSystemService {
         }, WholeTree) {
             ShouldRecursePredicate = (ref FileSystemEntry e) => !IsLink(ref e),
             ShouldIncludePredicate = (ref FileSystemEntry e) => {
-                token.ThrowIfCancellationRequested(); // checked per entry, so even a huge scan stops promptly
+                if (token.IsCancellationRequested) return true; // checked per entry, so even a huge scan stops promptly
                 var isMatch = useWildcards
                     ? FileSystemName.MatchesSimpleExpression(term, e.FileName, ignoreCase: true)
                     : e.FileName.Contains(term.AsSpan(), StringComparison.OrdinalIgnoreCase);
@@ -112,14 +113,10 @@ public sealed class FileSystemService {
 
         var results = new List<FileEntry>();
         bool truncated = false, timedOut = false;
-        try {
-            foreach (var entry in matches) {
-                if (results.Count == limit) { truncated = true; break; } // early exit: stop touching the disk
-                results.Add(entry);
-            }
-        } catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) {
-            // Our own time budget fired (not the client): return what we found so far.
-            truncated = timedOut = true;
+        foreach (var entry in matches) {
+            if (token.IsCancellationRequested) { truncated = timedOut = true; break; } // return what we found so far
+            if (results.Count == limit) { truncated = true; break; } // early exit: stop touching the disk
+            results.Add(entry);
         }
 
         results.Sort(new FileEntryComparer(sort, descending));
@@ -145,19 +142,19 @@ public sealed class FileSystemService {
         var sizes = new FileSystemEnumerable<long>(fullPath,
             (ref FileSystemEntry e) => e.IsDirectory ? -1L : e.Length, WholeTree) {
             ShouldRecursePredicate = (ref FileSystemEntry e) => !IsLink(ref e),
-            ShouldIncludePredicate = (ref FileSystemEntry e) => {
-                cancellationToken.ThrowIfCancellationRequested();
-                return IsVisible(ref e);
-            },
+            ShouldIncludePredicate = (ref FileSystemEntry e) => IsVisible(ref e),
         };
 
         long files = 0, folders = 0, bytes = 0;
         foreach (var size in sizes) {
+            if (cancellationToken.IsCancellationRequested) break; // the client left: nobody reads the answer
             if (size < 0) folders++;
             else { files++; bytes += size; }
         }
 
         var stats = new FolderStats(relativePath, files, folders, bytes, stopwatch.ElapsedMilliseconds, Cached: false);
+        if (cancellationToken.IsCancellationRequested) return stats; // incomplete, so never cache it
+
         _cache.Set(cacheKey, stats, new MemoryCacheEntryOptions {
             AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(Math.Max(1, _options.StatsCacheSeconds)),
         }.AddExpirationToken(new CancellationChangeToken(generation)));

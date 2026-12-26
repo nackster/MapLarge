@@ -34,7 +34,10 @@ async function request(url, { method = 'GET', body, signal } = {}) {
     init.headers['Content-Type'] = 'application/json';
   }
 
-  const response = await fetch(url, init);
+  const response = await fetch(url, init).catch(err => {
+    if (signal?.aborted) throw err; // cancelled by us, not a problem
+    throw new ApiError(0, 'Cannot reach the server. Check that it is running, then click Refresh.');
+  });
   const isJson = response.headers.get('Content-Type')?.includes('json');
   const data = isJson ? await response.json() : null;
   if (!response.ok) throw new ApiError(response.status, errorMessage(response.status, data, response.statusText));

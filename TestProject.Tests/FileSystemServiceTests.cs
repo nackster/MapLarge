@@ -131,11 +131,26 @@ public sealed class FileSystemServiceTests : IDisposable {
         using var cancelled = new CancellationTokenSource();
         cancelled.Cancel();
 
-        Assert.ThrowsAny<OperationCanceledException>(
-            () => CreateService().Search(null, "report", SortField.Name, false, cancelled.Token));
+        var result = CreateService().Search(null, "report", SortField.Name, false, cancelled.Token);
+
+        Assert.Empty(result.Entries);
+        Assert.True(result.Truncated);
     }
 
     // ---- Folder stats ---------------------------------------------------------------------------
+
+    [Fact]
+    public void Folder_stats_stop_when_the_client_cancels_and_are_not_cached() {
+        var service = CreateService();
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+
+        Assert.Equal(0, service.GetFolderStats(null, cancelled.Token).FileCount);
+
+        var complete = service.GetFolderStats(null, CancellationToken.None);
+        Assert.False(complete.Cached);
+        Assert.Equal(5, complete.FileCount);
+    }
 
     [Fact]
     public void Folder_stats_count_everything_recursively_and_are_cached_until_a_change() {
